@@ -65,9 +65,11 @@ from src.ui.views import (
     TranslationView, TOCView, IllustrationView, LibraryView, ModelsGlossaryView, SettingsView, ViewAttribute
 )
 from src.ui.widgets import (
-    CardBox, FlowLabel, ModernButton, HeaderBanner, NavigationButton, NavigationBar, cancel_widget_animations, style_scrollview,
+    CardBox, CrystalMark, FlowLabel, ModernButton, HeaderBanner, HeaderIconButton,
+    NavigationButton, NavigationBar, SmoothProgressBar, cancel_widget_animations, style_scrollview,
     TOCRecycleRow, IllustrationRecycleCard, LibraryRecycleRow, GlossaryRecycleRow,
-    C_BG, C_CARD, C_CARD_BORDER, C_HAIRLINE, C_INPUT_BG, C_PRIMARY, C_SECONDARY,
+    C_BG, C_CARD, C_CARD_BORDER, C_HAIRLINE, C_INPUT_BG, C_PRIMARY, C_PRIMARY_CONTAINER,
+    C_SECONDARY, C_SECONDARY_CONTAINER, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
     C_SUCCESS, C_WARNING, C_DANGER, C_SUCCESS_TEXT, C_WARNING_TEXT, C_DANGER_TEXT,
     C_TEXT, C_MUTED, CATEGORY_TR_MAP,
     _sanitize_ui_text, _format_simple_log, _init_cjk_font_safe,
@@ -147,10 +149,14 @@ class EMTAppLayout(BoxLayout):
     mini_log_scroll = ViewAttribute("translate_screen", "mini_log_scroll")
     progress_bar = ViewAttribute("translate_screen", "progress_bar")
     progress_detail_label = ViewAttribute("translate_screen", "progress_detail_label")
+    progress_pct_label = ViewAttribute("translate_screen", "progress_pct_label")
+    active_model_badge = ViewAttribute("translate_screen", "active_model_badge")
     range_input = ViewAttribute("translate_screen", "range_input")
     reset_all_btn = ViewAttribute("translate_screen", "reset_all_btn")
     reset_cp_btn = ViewAttribute("translate_screen", "reset_cp_btn")
     resume_info_lbl = ViewAttribute("translate_screen", "resume_info_lbl")
+    resume_source_badge = ViewAttribute("translate_screen", "resume_source_badge")
+    resume_title_lbl = ViewAttribute("translate_screen", "resume_title_lbl")
     start_btn = ViewAttribute("translate_screen", "start_btn")
     status_badge = ViewAttribute("translate_screen", "status_badge")
     status_label = ViewAttribute("translate_screen", "status_label")
@@ -234,6 +240,7 @@ class EMTAppLayout(BoxLayout):
         self._next_suggested_arc: int = 7
         self._next_suggested_ch: str = "1"
         self._battery_popup: Optional[ModalView] = None
+        self._last_main_tab: str = "translate"
 
         # 1. Üst Başlık ve Navigasyon Sekmeleri
         self._build_header_and_tabs()
@@ -337,7 +344,29 @@ class EMTAppLayout(BoxLayout):
     def _build_header_and_tabs(self):
         header_box = self.header_banner = HeaderBanner()
 
-        title_lbl = Label(
+        self._header_back_btn = ModernButton(
+            text="‹",
+            font_size="24sp",
+            btn_color=C_BG,
+            size_hint=(None, None),
+            size=(dp(0), dp(48)),
+            pos_hint={'center_y': 0.5},
+            radius_val=dp(24),
+            visual_inset=dp(4),
+            opacity=0.0,
+            disabled=True,
+        )
+        self._header_back_btn.bind(on_release=lambda *_: self.switch_tab(self._last_main_tab))
+        header_box.add_widget(self._header_back_btn)
+
+        self._header_crystal = CrystalMark(
+            size_hint=(None, None),
+            size=(dp(24), dp(24)),
+            pos_hint={'center_y': 0.5},
+        )
+        header_box.add_widget(self._header_crystal)
+
+        self._header_title_lbl = Label(
             text="EMT Translator",
             font_size='18sp',
             bold=True,
@@ -346,22 +375,31 @@ class EMTAppLayout(BoxLayout):
             valign="middle",
             shorten=True,
             shorten_from="right",
+            markup=False,
         )
-        title_lbl.bind(size=lambda inst, val: setattr(inst, "text_size", val))
-        header_box.add_widget(title_lbl)
+        self._header_title_lbl.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        header_box.add_widget(self._header_title_lbl)
 
         self.key_indicator_btn = ModernButton(
             text="API kontrolü…",
             size_hint=(None, None),
-            size=(dp(24) + sp(96), dp(48)),
+            size=(dp(20) + sp(88), dp(48)),
             pos_hint={'center_y': .5},
-            font_size='11sp',
-            btn_color=C_SECONDARY,
-            radius_val=dp(14),
+            font_size='10.5sp',
+            btn_color=C_SURFACE_CONTAINER,
+            radius_val=dp(18),
             visual_inset=dp(10),
         )
         self.key_indicator_btn.bind(on_press=lambda _: self.switch_tab("settings"))
         header_box.add_widget(self.key_indicator_btn)
+
+        self.tab_btn_settings = HeaderIconButton(
+            text='Ayarlar',
+            kind='settings',
+            pos_hint={'center_y': 0.5},
+        )
+        self.tab_btn_settings.bind(on_press=lambda _: self.switch_tab("settings"))
+        header_box.add_widget(self.tab_btn_settings)
         self.add_widget(header_box)
 
         tab_bar = NavigationBar(
@@ -370,28 +408,25 @@ class EMTAppLayout(BoxLayout):
             height=dp(26) + sp(36),
             padding=[dp(4), dp(1)],
             spacing=dp(2),
-            radius_val=dp(16),
+            radius_val=dp(0),
         )
         self.tab_btn_translate = NavigationButton(text='Çeviri', kind='translate', active=True)
         self.tab_btn_toc = NavigationButton(text='Bölümler', kind='toc')
-        self.tab_btn_gallery = NavigationButton(text='Galeri', kind='gallery')
         self.tab_btn_library = NavigationButton(text='Kütüphane', kind='library')
+        self.tab_btn_gallery = NavigationButton(text='Galeri', kind='gallery')
         self.tab_btn_models = NavigationButton(text='Sözlük', kind='models')
-        self.tab_btn_settings = NavigationButton(text='Ayarlar', kind='settings')
 
         self.tab_btn_translate.bind(on_press=lambda _: self.switch_tab("translate"))
         self.tab_btn_toc.bind(on_press=lambda _: self.switch_tab("toc"))
-        self.tab_btn_gallery.bind(on_press=lambda _: self.switch_tab("gallery"))
         self.tab_btn_library.bind(on_press=lambda _: self.switch_tab("library"))
+        self.tab_btn_gallery.bind(on_press=lambda _: self.switch_tab("gallery"))
         self.tab_btn_models.bind(on_press=lambda _: self.switch_tab("models"))
-        self.tab_btn_settings.bind(on_press=lambda _: self.switch_tab("settings"))
 
         tab_bar.add_widget(self.tab_btn_translate)
         tab_bar.add_widget(self.tab_btn_toc)
-        tab_bar.add_widget(self.tab_btn_gallery)
         tab_bar.add_widget(self.tab_btn_library)
+        tab_bar.add_widget(self.tab_btn_gallery)
         tab_bar.add_widget(self.tab_btn_models)
-        tab_bar.add_widget(self.tab_btn_settings)
         self._navigation_bar = tab_bar
 
     def set_ime_height(self, height_px: float) -> bool:
@@ -410,15 +445,16 @@ class EMTAppLayout(BoxLayout):
 
     def _update_compact_frame(self, *args):
         # Hide bottom navigation (and idle sticky Start CTA) while the soft keyboard
-        # is open so form inputs get maximum vertical room without accidental taps.
+        # is open or while inside the contextual Settings screen.
         ime = min(self._ime_height, max(0.0, self.height - dp(160))) if self.height > 0 else 0.0
         effective_height = max(0.0, self.height - ime)
         compact = effective_height < dp(400)
         keyboard_open = ime > dp(40)
+        in_settings = getattr(self, 'sm', None) is not None and self.sm.current == 'settings'
         pad = dp(4) if compact else dp(10)
         self.padding = [pad, pad, pad, pad + ime]
         self._navigation_bar.compact = compact
-        if keyboard_open:
+        if keyboard_open or in_settings:
             self._navigation_bar.height = 0
             self._navigation_bar.opacity = 0.0
             self._navigation_bar.disabled = True
@@ -442,8 +478,30 @@ class EMTAppLayout(BoxLayout):
         elif not compact and self.header_banner.parent is None:
             self.add_widget(self.header_banner, index=len(self.children))
 
+    def _sync_header_for_tab(self, tab_name: str):
+        in_settings = tab_name == 'settings'
+        if in_settings:
+            self._header_title_lbl.text = "Ayarlar"
+            self._header_back_btn.width = dp(48)
+            self._header_back_btn.opacity = 1.0
+            self._header_back_btn.disabled = False
+            self._header_crystal.width = 0
+            self._header_crystal.opacity = 0.0
+            self.tab_btn_settings.opacity = 0.0
+            self.tab_btn_settings.disabled = True
+        else:
+            self._header_title_lbl.text = "EMT Translator"
+            self._header_back_btn.width = 0
+            self._header_back_btn.opacity = 0.0
+            self._header_back_btn.disabled = True
+            self._header_crystal.width = dp(24)
+            self._header_crystal.opacity = 1.0
+            self.tab_btn_settings.opacity = 1.0
+            self.tab_btn_settings.disabled = False
+
     def switch_tab(self, tab_name: str):
         if tab_name != 'settings':
+            self._last_main_tab = tab_name
             self._mask_api_key()
             self.settings_screen.dismiss_actions()
         if tab_name != 'library':
@@ -461,6 +519,8 @@ class EMTAppLayout(BoxLayout):
         except Exception:
             pass
         self.sm.current = tab_name
+        self._sync_header_for_tab(tab_name)
+        self._update_compact_frame()
         if tab_name == 'translate':
             self._hide_global_status()
         for name, button in (('translate', self.tab_btn_translate), ('toc', self.tab_btn_toc),
@@ -1564,11 +1624,13 @@ class EMTAppLayout(BoxLayout):
     def _create_model_card(self, idx: int, model_name: str, total: int) -> CardBox:
         card = CardBox(
             orientation='horizontal',
-            padding=[dp(10), dp(6), dp(6), dp(6)],
+            bg_color=C_SURFACE_CONTAINER,
+            border_color=C_HAIRLINE,
+            padding=[dp(12), dp(6), dp(6), dp(6)],
             spacing=dp(6),
             size_hint_y=None,
             height=dp(64),
-            radius_val=dp(12),
+            radius_val=dp(14),
         )
         info = BoxLayout(orientation='vertical', spacing=dp(2))
         role = 'ANA MODEL' if idx == 0 else 'YEDEK'
@@ -1608,11 +1670,12 @@ class EMTAppLayout(BoxLayout):
             button = ModernButton(
                 text=text,
                 font_size='12sp',
-                btn_color=C_DANGER if is_del else C_SECONDARY,
+                btn_color=C_DANGER if is_del else C_SURFACE_HIGH,
                 disabled=disabled,
                 size_hint=(None, None),
                 size=(dp(48), dp(48)),
                 pos_hint={'center_y': 0.5},
+                radius_val=dp(14),
                 visual_inset=dp(6),
             )
             button.bind(on_release=action)
@@ -1641,6 +1704,8 @@ class EMTAppLayout(BoxLayout):
     def _persist_models(self, status_msg: str, models):
         if self.services.save_user_models(models, expected_models=list(self.user_models)):
             self.user_models = list(models)
+            if self.user_models and hasattr(self, "translate_screen") and hasattr(self.translate_screen, "active_model_badge"):
+                self.active_model_badge.text = self.user_models[0]
             self.models_status_lbl.text = status_msg
             self.models_status_lbl.color = C_SUCCESS_TEXT
             self.append_log(f"[Modeller]: Güncel sıra -> {', '.join(self.user_models)}")
@@ -1782,7 +1847,7 @@ class EMTAppLayout(BoxLayout):
             self.bg_status_lbl.text = "Arka Plan Çalışma İzni: Aktif"
             self.bg_status_lbl.color = C_SUCCESS_TEXT
             self.btn_battery.text = "Pil İzni Verildi"
-            self.btn_battery.btn_color = C_SECONDARY
+            self.btn_battery.btn_color = C_SURFACE_CONTAINER
             self.btn_battery.disabled = True
             if follow is not None and self.btn_battery.parent is follow:
                 follow.remove_widget(self.btn_battery)
@@ -1790,7 +1855,7 @@ class EMTAppLayout(BoxLayout):
             self.bg_status_lbl.text = "Arka Plan Pil Kısıtlaması: Açık"
             self.bg_status_lbl.color = C_MUTED
             self.btn_battery.text = "Pil İzni Ver"
-            self.btn_battery.btn_color = C_PRIMARY
+            self.btn_battery.btn_color = C_PRIMARY_CONTAINER
             self.btn_battery.disabled = False
             if follow is not None and self.btn_battery.parent is None:
                 idx = follow.children.index(self.bg_status_lbl) if self.bg_status_lbl in follow.children else 0
@@ -1945,6 +2010,17 @@ class EMTAppLayout(BoxLayout):
                 self.resume_info_lbl.color = C_MUTED
 
             source_label = 'WCT' if self.selected_source == 'wct' else 'Syosetu'
+            source_full = 'WCT · İngilizce' if self.selected_source == 'wct' else 'Syosetu · Japonca'
+            if hasattr(self, 'translate_screen') and hasattr(self.translate_screen, 'resume_source_badge'):
+                self.resume_source_badge.text = source_full
+                self.resume_source_badge.badge_color = (
+                    C_SECONDARY_CONTAINER if self.selected_source == 'wct' else C_SURFACE_CONTAINER
+                )
+            if hasattr(self, 'translate_screen') and hasattr(self.translate_screen, 'resume_title_lbl'):
+                if self._next_suggested_ch:
+                    self.resume_title_lbl.text = f"Arc {prog.active_arc} · Bölüm {self._next_suggested_ch}"
+                else:
+                    self.resume_title_lbl.text = f"Arc {prog.active_arc} · Güncel"
             self.resume_info_lbl.text = f"{source_label} · Arc {prog.active_arc}\n{self.resume_info_lbl.text}"
 
             self.btn_load_next.disabled = not bool(self._next_suggested_ch)
@@ -2125,8 +2201,8 @@ class EMTAppLayout(BoxLayout):
 
     def set_source(self, source: str):
         self.selected_source = source
-        self.btn_src_wct.btn_color = C_PRIMARY if source == "wct" else C_INPUT_BG
-        self.btn_src_syo.btn_color = C_PRIMARY if source == "syosetu" else C_INPUT_BG
+        self.btn_src_wct.btn_color = C_PRIMARY_CONTAINER if source == "wct" else C_SURFACE_CONTAINER
+        self.btn_src_syo.btn_color = C_PRIMARY_CONTAINER if source == "syosetu" else C_SURFACE_CONTAINER
         self._update_start_button_summary()
         if hasattr(self, 'resume_info_lbl'):
             self.refresh_smart_resume_banner(auto_fill_initial=False)
@@ -2189,20 +2265,21 @@ class EMTAppLayout(BoxLayout):
             req_cnt = int(usage.get("requests", 0) or 0)
             tok_cnt = int(usage.get("tokens", 0) or 0)
             usage_txt = (
-                f"Kullanım: {req_cnt} istek · {tok_cnt:,} token"
+                f"{req_cnt}/250 istek · {tok_cnt:,} token"
                 if (req_cnt > 0 or tok_cnt > 0)
                 else "Henüz kaydedilmiş kullanım yok"
             )
             row = CardBox(
-                orientation="horizontal",
+                orientation="vertical",
                 size_hint_y=None,
-                height=dp(60),
-                padding=[dp(12), dp(6), dp(6), dp(6)],
-                spacing=dp(8),
-                bg_color=C_INPUT_BG,
+                height=dp(76),
+                padding=[dp(12), dp(8), dp(8), dp(8)],
+                spacing=dp(6),
+                bg_color=C_SURFACE_CONTAINER,
                 border_color=C_HAIRLINE,
-                radius_val=dp(12),
+                radius_val=dp(14),
             )
+            top_line = BoxLayout(orientation="horizontal", spacing=dp(8))
             text_box = BoxLayout(orientation="vertical", spacing=dp(2))
             lbl = Label(
                 text=f"Anahtar #{idx + 1} · {self._mask_key_preview(key)}",
@@ -2238,12 +2315,14 @@ class EMTAppLayout(BoxLayout):
                 pos_hint={"center_y": 0.5},
                 font_size="12sp",
                 btn_color=C_DANGER,
-                radius_val=dp(10),
+                radius_val=dp(14),
                 visual_inset=dp(6),
             )
             btn_del.bind(on_release=lambda _, i=idx: self._delete_api_key_at(i))
-            row.add_widget(text_box)
-            row.add_widget(btn_del)
+            top_line.add_widget(text_box)
+            top_line.add_widget(btn_del)
+            row.add_widget(top_line)
+            row.add_widget(SmoothProgressBar(max_val=250.0, val=float(min(250, req_cnt)), size_hint_y=None, height=dp(5)))
             container.add_widget(row)
 
     def _get_saved_api_keys(self) -> List[str]:
@@ -2329,6 +2408,8 @@ class EMTAppLayout(BoxLayout):
             cfg = self.services.get_config(reload=True)
             if cfg.models:
                 self.user_models = list(cfg.models)
+            if self.user_models and hasattr(self, "translate_screen") and hasattr(self.translate_screen, "active_model_badge"):
+                self.active_model_badge.text = self.user_models[0]
             if cfg.rate_limit and cfg.rate_limit.rpm:
                 self.current_rpm = int(cfg.rate_limit.rpm)
                 self.rpm_val_label.text = f"{self.current_rpm} RPM"
@@ -2491,6 +2572,15 @@ class EMTAppLayout(BoxLayout):
                 percent = int((current / total) * 100)
                 self.progress_bar.max_val = total
                 self.progress_bar.val = current
+                if hasattr(self, "translate_screen") and hasattr(self.translate_screen, "progress_pct_label"):
+                    self.progress_pct_label.text = f"%{percent}"
+                if hasattr(self, "translate_screen") and hasattr(self.translate_screen, "active_model_badge"):
+                    raw_info = _sanitize_ui_text(info).strip()
+                    if "gemini-" in raw_info:
+                        for part in raw_info.replace("(", " ").replace(")", " ").replace(",", " ").split():
+                            if "gemini-" in part:
+                                self.active_model_badge.text = part
+                                break
                 prefix = f"{self._current_range_info} " if self._current_range_info else ""
                 self.progress_detail_label.text = f"{prefix}%{percent} ({compact_info})"
 
@@ -2626,8 +2716,14 @@ class EMTAppLayout(BoxLayout):
         self.start_btn.text = "Çeviriyi Durdur"
         self.start_btn.btn_color = C_DANGER
         self.progress_bar.val = 0
+        if hasattr(self, "translate_screen") and hasattr(self.translate_screen, "progress_pct_label"):
+            self.progress_pct_label.text = "%0"
+        if hasattr(self, "tab_btn_settings") and hasattr(self.tab_btn_settings, "show_dot"):
+            self.tab_btn_settings.show_dot = True
 
         active_models = list(self.user_models) if self.user_models else list(DEFAULT_GEMINI_MODELS)
+        if active_models and hasattr(self, "translate_screen") and hasattr(self.translate_screen, "active_model_badge"):
+            self.active_model_badge.text = active_models[0]
 
         guard = TranslationForegroundGuard(self._cancel_event, enabled=platform == 'android')
         worker_started = False
@@ -2649,6 +2745,8 @@ class EMTAppLayout(BoxLayout):
                     self.services.translation_lock.release()
                 self._worker = None
                 self.is_running = False
+                if hasattr(self, "tab_btn_settings") and hasattr(self.tab_btn_settings, "show_dot"):
+                    self.tab_btn_settings.show_dot = False
                 self.reset_cp_btn.disabled = False
                 self.reset_all_btn.disabled = False
                 self.btn_lib_clear_all.disabled = False
@@ -2669,6 +2767,8 @@ class EMTAppLayout(BoxLayout):
         if not self._ui_alive:
             return
         self.is_running = False
+        if hasattr(self, "tab_btn_settings") and hasattr(self.tab_btn_settings, "show_dot"):
+            self.tab_btn_settings.show_dot = False
         self._worker = None
         self.start_btn.disabled = False
         self.reset_cp_btn.disabled = False
@@ -2803,6 +2903,9 @@ class EMTTranslatorApp(App):
             return True
         if getattr(self.root.library_screen, "_popup", None) is not None:
             self.root.library_screen.dismiss_actions()
+            return True
+        if self.root.sm.current == "settings":
+            self.root.switch_tab(getattr(self.root, "_last_main_tab", "translate"))
             return True
         if self.root.sm.current != "translate":
             self.root.switch_tab("translate")

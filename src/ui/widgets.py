@@ -33,10 +33,13 @@ from kivy.uix.widget import Widget
 from kivy.utils import platform
 
 from .theme import (
-    C_BG, C_SURFACE_LOW, C_CARD, C_CARD_BORDER, C_HAIRLINE, C_TRANSPARENT,
-    C_INPUT_BG, C_PRIMARY, C_ACCENT, C_NAV_PILL, C_SECONDARY,
+    C_BG, C_BG_DEEP, C_SURFACE_LOW, C_CARD, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
+    C_CARD_BORDER, C_HAIRLINE, C_TRANSPARENT, C_INPUT_BG,
+    C_PRIMARY, C_PRIMARY_CONTAINER, C_ON_PRIMARY_CONTAINER,
+    C_SECONDARY_CONTAINER, C_ON_SECONDARY_CONTAINER,
+    C_ACCENT, C_NAV_PILL, C_SECONDARY,
     C_SUCCESS, C_WARNING, C_DANGER, C_SUCCESS_TEXT, C_WARNING_TEXT, C_DANGER_TEXT,
-    C_TEXT, C_MUTED, C_DISABLED, TEXT_SIZE, foreground_for,
+    C_TEXT, C_MUTED, C_DARK_TEXT, C_DISABLED, TEXT_SIZE, foreground_for,
 )
 
 CJK_FONT_NAME = "Roboto"
@@ -144,29 +147,45 @@ def _init_cjk_font_safe():
         CJK_FONT_NAME = "Roboto"
 
 class CrystalMark(Widget):
-    """Small static crystal drawn in local canvas; never consumes touches."""
+    """Small static geometric crystal drawn in local canvas; never consumes touches."""
     tint = ListProperty(C_ACCENT)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas:
             self._ink = Color(*self.tint)
-            self._outline = Line(width=dp(1.1), close=True)
-            self._middle = Line(width=dp(.8))
-            self._facets = Line(width=dp(.8))
+            self._outline = Line(width=dp(1.25), close=True)
+            self._middle = Line(width=dp(1.0))
+            self._facets = Line(width=dp(1.0))
         self.bind(pos=self._redraw, size=self._redraw, tint=self._redraw)
         self._redraw()
 
     def _redraw(self, *args):
-        inset = min(dp(2), self.width / 2, self.height / 2)
+        inset = min(dp(2), max(0.0, self.width / 2.0), max(0.0, self.height / 2.0))
         left, right = self.x + inset, self.right - inset
         bottom, top = self.y + inset, self.top - inset
-        center, waist = self.center_x, bottom + (top - bottom) * .58
+        center = self.center_x
+        w = max(0.0, right - left)
+        h = max(0.0, top - bottom)
         self._ink.rgba = self.tint
-        self._outline.points = (center, top, right, waist, center, bottom, left, waist)
-        self._middle.points = (left, waist, right, waist)
-        self._facets.points = (center, top, left + (right - left) * .3, waist,
-                               center, bottom, left + (right - left) * .7, waist, center, top)
+        self._outline.points = (
+            center, top,
+            right, bottom + h * 0.72,
+            right, bottom + h * 0.28,
+            center, bottom,
+            left, bottom + h * 0.28,
+            left, bottom + h * 0.72,
+        )
+        self._middle.points = (
+            center, top - h * 0.14,
+            left + w * 0.26, self.center_y,
+            center, bottom + h * 0.14,
+        )
+        self._facets.points = (
+            center, top - h * 0.14,
+            left + w * 0.74, self.center_y,
+            center, bottom + h * 0.14,
+        )
 
 
 _ICON_PATHS = {
@@ -181,8 +200,15 @@ _ICON_PATHS = {
                  7, 19, 2, 20, 2, 4), (12, 5, 12, 21)),
     'models': ((4, 2, 20, 2, 20, 22, 4, 22, 4, 2), (1, 7, 6, 7),
                (1, 12, 6, 12), (1, 17, 6, 17), (9, 8, 12, 16, 15, 8), (10, 11, 14, 11)),
-    'settings': ((2, 5, 22, 5), (2, 12, 22, 12), (2, 19, 22, 19),
-                 (7, 2, 7, 8), (16, 9, 16, 15), (10, 16, 10, 22)),
+    'settings': (
+        (12, 5, 17, 7, 19, 12, 17, 17, 12, 19, 7, 17, 5, 12, 7, 7, 12, 5),
+        (12, 9, 14.5, 12, 12, 15, 9.5, 12, 12, 9),
+        (12, 2, 12, 5), (12, 19, 12, 22),
+        (2, 12, 5, 12), (19, 12, 22, 12),
+        (5, 5, 7.2, 7.2), (16.8, 16.8, 19, 19),
+        (19, 5, 16.8, 7.2), (7.2, 16.8, 5, 19),
+    ),
+    'back': ((19, 12, 5, 12), (12, 19, 5, 12, 12, 5)),
 }
 
 
@@ -264,6 +290,66 @@ class NavigationButton(ButtonBehavior, Widget):
             self.parent._update_icons()
 
 
+class HeaderIconButton(NavigationButton):
+    """48dp header icon button preserving NavigationButton label/ink contracts."""
+    show_dot = BooleanProperty(False)
+    bg_color = ListProperty(C_TRANSPARENT)
+
+    def __init__(self, text='Ayarlar', kind='settings', **kwargs):
+        kwargs.setdefault('size_hint', (None, None))
+        kwargs.setdefault('size', (dp(48), dp(48)))
+        super().__init__(text, kind, **kwargs)
+        self.label.opacity = 0.0
+        with self.canvas.before:
+            self._bg_c = Color(*C_TRANSPARENT)
+            self._bg_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(20)])
+            self._icon_c = Color(*C_MUTED)
+            self._icon_mesh = Mesh(vertices=[], indices=[], mode='triangles')
+            self._dot_c = Color(0, 0, 0, 0)
+            self._dot_rect = RoundedRectangle(pos=self.pos, size=(dp(8), dp(8)), radius=[dp(4)])
+        self.bind(pos=self._paint, size=self._paint, show_dot=self._paint,
+                  bg_color=self._paint, active=self._paint, state=self._paint)
+        self._paint()
+
+    def _layout_label(self, *args):
+        self.label.pos = (self.x + dp(2), self.y + dp(1))
+        self.label.size = (max(0, self.width - dp(4)), sp(32))
+        self.label.text_size = (self.label.width, self.label.height)
+        self._paint()
+
+    def _paint(self, *args):
+        super()._paint(*args)
+        if not hasattr(self, '_icon_mesh'):
+            return
+        self.label.opacity = 0.0
+        inset = dp(4)
+        bg_size = (max(2.0, self.width - 2 * inset), max(2.0, self.height - 2 * inset))
+        self._bg_rect.pos = (self.x + inset, self.y + inset)
+        self._bg_rect.size = bg_size
+        self._bg_rect.radius = [max(1.0, min(bg_size) / 2.0)]
+        if self.active:
+            self._bg_c.rgba = C_PRIMARY_CONTAINER
+            self._icon_c.rgba = C_ACCENT
+        elif self.state == 'down':
+            self._bg_c.rgba = C_SURFACE_CONTAINER
+            self._icon_c.rgba = C_TEXT
+        else:
+            self._bg_c.rgba = self.bg_color
+            self._icon_c.rgba = C_MUTED
+        icon_size = dp(22)
+        self._icon_mesh.vertices, self._icon_mesh.indices = _icon_mesh(
+            self.kind,
+            self.center_x - icon_size / 2.0,
+            self.center_y - icon_size / 2.0,
+            icon_size,
+            icon_size,
+        )
+        dot_d = dp(8)
+        self._dot_rect.pos = (self.right - dp(14), self.top - dp(14))
+        self._dot_rect.size = (dot_d, dot_d)
+        self._dot_c.rgba = C_PRIMARY if self.show_dot else C_TRANSPARENT
+
+
 class CardBox(BoxLayout):
     """Material 3 surface container; separates layers by tone rather than heavy borders."""
     bg_color = ListProperty(C_CARD)
@@ -300,12 +386,13 @@ class CardBox(BoxLayout):
             self._update_canvas()
 
 class NavigationBar(CardBox):
-    """Material 3 navigation bar: batched icons with a compact pill behind the active icon."""
+    """Material 3 navigation bar: 5 batched tabs with pill behind the active icon."""
     compact = BooleanProperty(False)
 
     def __init__(self, **kwargs):
         kwargs.setdefault('bg_color', C_SURFACE_LOW)
-        kwargs.setdefault('border_color', C_HAIRLINE)
+        kwargs.setdefault('border_color', C_TRANSPARENT)
+        kwargs.setdefault('radius_val', dp(0))
         super().__init__(**kwargs)
         with self.canvas.before:
             Color(*C_NAV_PILL)
@@ -314,6 +401,9 @@ class NavigationBar(CardBox):
             self._inactive_icons = Mesh(vertices=[], indices=[], mode='triangles')
             Color(*C_ACCENT)
             self._active_icons = Mesh(vertices=[], indices=[], mode='triangles')
+        with self.canvas.after:
+            Color(*C_HAIRLINE)
+            self._top_divider = Rectangle(pos=(self.x, self.top - dp(1)), size=(self.width, dp(1)))
         self.bind(compact=self._update_icons, pos=self._update_icons, size=self._update_icons)
 
     def do_layout(self, *args):
@@ -323,6 +413,9 @@ class NavigationBar(CardBox):
     def _update_icons(self, *args):
         if not hasattr(self, '_selection'):
             return
+        if hasattr(self, '_top_divider'):
+            self._top_divider.pos = (self.x, max(self.y, self.top - dp(1)))
+            self._top_divider.size = (max(0.0, float(self.width)), dp(1) if self.height > 0 else 0.0)
         groups = {False: ([], []), True: ([], [])}
         active = None
         active_icon_center_y = 0.0
@@ -357,6 +450,7 @@ class NavigationBar(CardBox):
 class ModernButton(ButtonBehavior, Label):
     """Köşeleri yuvarlatılmış, basılma efektli modern Kivy butonu."""
     btn_color = ListProperty(C_PRIMARY)
+    border_color = ListProperty(C_TRANSPARENT)
     radius_val = NumericProperty(dp(12))
     visual_inset = NumericProperty(0)
 
@@ -371,12 +465,18 @@ class ModernButton(ButtonBehavior, Label):
         with self.canvas.before:
             self._c = Color(*self.btn_color)
             self._rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[self.radius_val])
+            self._bd_c = Color(*self.border_color)
+            self._bd_line = Line(
+                rounded_rectangle=(self.x, self.y, max(2.0, self.width), max(2.0, self.height), self.radius_val),
+                width=dp(1),
+            )
 
         self.bind(
             pos=self._redraw,
             size=self._redraw,
             state=self._redraw,
             btn_color=self._redraw,
+            border_color=self._redraw,
             disabled=self._redraw,
             radius_val=self._redraw,
             visual_inset=self._redraw,
@@ -385,9 +485,16 @@ class ModernButton(ButtonBehavior, Label):
 
     def _redraw(self, *args):
         inset = min(self.visual_inset, max(0, (self.height - dp(16)) / 2))
+        r = max(1.0, float(self.radius_val))
+        rect_h = max(0, self.height - 2 * inset)
         self._rect.pos = (self.x, self.y + inset)
-        self._rect.size = (self.width, max(0, self.height - 2 * inset))
-        self._rect.radius = [max(1.0, float(self.radius_val))]
+        self._rect.size = (self.width, rect_h)
+        self._rect.radius = [r]
+        self._bd_c.rgba = self.border_color if not self.disabled else C_TRANSPARENT
+        if self.border_color and len(self.border_color) >= 4 and self.border_color[3] > 0:
+            self._bd_line.rounded_rectangle = (
+                self.x, self.y + inset, max(2.0, float(self.width)), max(2.0, float(rect_h)), r
+            )
         if self.disabled:
             if tuple(self.btn_color) == C_SUCCESS:
                 background = tuple(value * .75 for value in C_SUCCESS[:3]) + (1,)
@@ -430,8 +537,8 @@ class HeaderBanner(CardBox):
         kwargs.setdefault('bg_color', C_BG)
         kwargs.setdefault('border_color', C_TRANSPARENT)
         super().__init__(orientation='horizontal', size_hint_y=None,
-                         height=dp(52), padding=[dp(4), 0],
-                         spacing=dp(8), radius_val=dp(0), **kwargs)
+                         height=dp(56), padding=[dp(10), 0, dp(6), 0],
+                         spacing=dp(6), radius_val=dp(0), **kwargs)
         with self.canvas.after:
             Color(*C_HAIRLINE)
             self._bottom_divider = Rectangle(pos=(self.x, self.y), size=(self.width, dp(1)))
@@ -467,16 +574,16 @@ class Disclosure(CardBox):
 
     def __init__(self, title, content, **kwargs):
         kwargs.setdefault('bg_color', C_CARD)
-        kwargs.setdefault('radius_val', dp(14))
+        kwargs.setdefault('radius_val', dp(18))
         kwargs.setdefault('height', dp(20) + sp(32))
         super().__init__(orientation='vertical', size_hint_y=None,
-                         padding=[dp(12), dp(2)], spacing=dp(6), **kwargs)
+                         padding=[dp(14), dp(2)], spacing=dp(6), **kwargs)
         self.title = title
         self._content_factory = content if callable(content) else None
         self._content = None if callable(content) else content
-        self.toggle = ModernButton(text=title, btn_color=C_CARD,
+        self.toggle = ModernButton(text=title, btn_color=self.bg_color,
                                    size_hint_y=None, height=dp(16) + sp(32), font_size='13sp',
-                                   halign='left', valign='middle', radius_val=dp(10))
+                                   halign='left', valign='middle', radius_val=dp(12))
         self.toggle.bind(size=lambda w, s: setattr(w, 'text_size', (max(1, s[0] - dp(28)), s[1])))
         with self.toggle.canvas.after:
             Color(*C_MUTED)
@@ -586,6 +693,7 @@ class _ClearFieldButton(ButtonBehavior, Label):
 class ModernInput(BoxLayout):
     """Yuvarlatılmış arka plan ve odak (focus) kenarlığına sahip modern TextInput."""
     focused = BooleanProperty(False)
+    radius_val = NumericProperty(dp(14))
 
     def __init__(
         self,
@@ -603,10 +711,10 @@ class ModernInput(BoxLayout):
         self._clearable = bool(clearable)
         with self.canvas.before:
             self._bg_c = Color(*C_INPUT_BG)
-            self._rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(12)])
+            self._rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[self.radius_val])
             self._bd_c = Color(*C_HAIRLINE)
             self._line = Line(
-                rounded_rectangle=(self.x, self.y, self.width, self.height, dp(12)),
+                rounded_rectangle=(self.x, self.y, self.width, self.height, self.radius_val),
                 width=dp(1),
             )
 
@@ -675,9 +783,11 @@ class ModernInput(BoxLayout):
     def _update_canvas(self, *args):
         w = max(2.0, float(self.width))
         h = max(2.0, float(self.height))
+        r = max(1.0, float(self.radius_val))
         self._rect.pos = self.pos
         self._rect.size = (w, h)
-        self._line.rounded_rectangle = (self.x, self.y, w, h, dp(12))
+        self._rect.radius = [r]
+        self._line.rounded_rectangle = (self.x, self.y, w, h, r)
 
     @property
     def text(self) -> str:
@@ -695,9 +805,9 @@ class SmoothProgressBar(Widget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas:
-            Color(*C_SECONDARY)
+            Color(*C_SURFACE_CONTAINER)
             self._track = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(4)])
-            self._fill_c = Color(*C_ACCENT)
+            self._fill_c = Color(*C_PRIMARY)
             self._fill = RoundedRectangle(pos=self.pos, size=(0, self.height), radius=[dp(4)])
         self.bind(pos=self._redraw, size=self._redraw, val=self._redraw, max_val=self._redraw)
 
@@ -748,65 +858,102 @@ class TOCRecycleRow(RecycleDataViewBehavior, CardBox):
     action_text = StringProperty('Seç')
     is_done = BooleanProperty(False)
     is_interlude = BooleanProperty(False)
-    badge_color = ListProperty(C_SECONDARY)
+    badge_color = ListProperty(C_SURFACE_CONTAINER)
     action_color = ListProperty(C_PRIMARY)
     border_col = ListProperty(C_CARD_BORDER)
 
     def __init__(self, **kwargs):
-        kwargs.setdefault('height', dp(20) + sp(48))
-        super().__init__(orientation='horizontal', padding=dp(8), spacing=dp(8),
-                         size_hint_y=None, radius_val=dp(10), **kwargs)
-        identity = BoxLayout(orientation='vertical', size_hint_x=None, width=dp(48))
-        self.identity_lbl = Label(font_size='14sp', bold=True, color=C_TEXT,
-                                  halign='center', valign='bottom', shorten=True, markup=False)
-        self.identity_kind = Label(font_size='10sp', color=C_MUTED,
-                                   halign='center', valign='top',
-                                   size_hint_y=None, height=sp(18), markup=False)
+        kwargs.setdefault('height', dp(22) + sp(48))
+        super().__init__(orientation='horizontal', padding=[dp(12), dp(8), dp(6), dp(8)],
+                         spacing=dp(10), size_hint_y=None, radius_val=dp(14), **kwargs)
+        self._key_pill = CardBox(
+            orientation='vertical',
+            bg_color=C_SURFACE_CONTAINER,
+            border_color=C_TRANSPARENT,
+            radius_val=dp(8),
+            size_hint=(None, None),
+            size=(dp(56), dp(34)),
+            pos_hint={'center_y': 0.5},
+        )
+        self.identity_lbl = Label(
+            font_size='12sp', bold=True, color=C_MUTED,
+            halign='center', valign='middle', shorten=True, shorten_from='right',
+            max_lines=1, markup=False,
+        )
+        self.identity_kind = Label(
+            font_size='10sp', color=C_MUTED, size_hint_y=None, height=0, opacity=0, markup=False,
+        )
         self.identity_lbl.bind(size=lambda w, v: setattr(w, 'text_size', v))
-        self.identity_kind.bind(size=lambda w, v: setattr(w, 'text_size', v))
-        identity.add_widget(self.identity_lbl)
-        identity.add_widget(self.identity_kind)
-        self.add_widget(identity)
-        body = BoxLayout(orientation='vertical')
-        self.title_lbl = Label(font_size='13sp',bold=True,color=C_TEXT,
-            halign='left',valign='middle',markup=False,shorten=True,shorten_from='right',max_lines=2)
-        self.sub_lbl = Label(font_size='10.5sp',color=C_MUTED,size_hint_y=None,height=sp(16),
-            halign='left',valign='middle',markup=False,shorten=True,shorten_from='right')
-        for label in (self.title_lbl,self.sub_lbl):
-            label.bind(size=lambda widget,value:setattr(widget,'text_size',value))
+        self._key_pill.add_widget(self.identity_lbl)
+        self.add_widget(self._key_pill)
+
+        body = BoxLayout(orientation='vertical', spacing=dp(2))
+        self.title_lbl = Label(
+            font_size='13.5sp', bold=True, color=C_TEXT,
+            halign='left', valign='middle', markup=False,
+            shorten=True, shorten_from='right', max_lines=1,
+        )
+        self.sub_lbl = Label(
+            font_size='11sp', color=C_MUTED, size_hint_y=None, height=sp(18),
+            halign='left', valign='middle', markup=False,
+            shorten=True, shorten_from='right', max_lines=1,
+        )
+        for label in (self.title_lbl, self.sub_lbl):
+            label.bind(size=lambda widget, value: setattr(widget, 'text_size', value))
             body.add_widget(label)
         self.add_widget(body)
-        self.badge_lbl = StatusBadge(size_hint=(None,None), width=dp(72), height=sp(28),
-                                     pos_hint={'center_y': .5})
-        self.badge_lbl.font_size='10.5sp'
+
+        self.badge_lbl = StatusBadge(
+            size_hint=(None, None), width=dp(68), height=sp(26),
+            pos_hint={'center_y': .5},
+        )
+        self.badge_lbl.font_size = '10sp'
         self.add_widget(self.badge_lbl)
-        self.act_btn = ModernButton(text='⋮',font_size='22sp', btn_color=C_CARD,
-                                    size_hint_x=None, width=dp(48), visual_inset=dp(6))
+
+        self.act_btn = ModernButton(
+            text='⋮', font_size='20sp', btn_color=C_CARD,
+            size_hint_x=None, width=dp(48), radius_val=dp(16), visual_inset=dp(6),
+        )
         self.act_btn.bind(on_release=self._on_menu_pressed)
         self.add_widget(self.act_btn)
         self.bind(width=self._fit_status)
         self._fit_status()
 
     def _fit_status(self, *args):
-        narrow = self.width < dp(380) or sp(1) > dp(1) * 1.2
-        self.badge_lbl.width = 0 if narrow else dp(72)
+        narrow = self.width < dp(350) or sp(1) > dp(1) * 1.2
+        self.badge_lbl.width = 0 if narrow else dp(68)
         self.badge_lbl.opacity = 0 if narrow else 1
-        self.sub_lbl.height = sp(16) if narrow else 0
-        self.sub_lbl.opacity = 1 if narrow else 0
+        self._sync_sub_label(narrow)
+
+    def _sync_sub_label(self, narrow=False):
+        status = 'Çevrildi' if self.is_done else 'Bekliyor'
+        orig = str(self.sub_title or '').strip()
+        if narrow:
+            self.sub_lbl.text = f'{status} · {orig}' if orig else status
+            self.sub_lbl.color = C_SUCCESS_TEXT if self.is_done else C_MUTED
+        else:
+            self.sub_lbl.text = orig or status
+            self.sub_lbl.color = C_MUTED if orig else (C_SUCCESS_TEXT if self.is_done else C_MUTED)
 
     def refresh_view_attrs(self, rv, index, data):
-        values=dict(chapter_key='',action_callback=None,menu_callback=None,main_title='',sub_title='',
-                    action_text='Seç',is_done=False,is_interlude=False,
-                    badge_color=C_SECONDARY,action_color=C_PRIMARY,border_col=C_CARD_BORDER)
+        values = dict(
+            chapter_key='', action_callback=None, menu_callback=None, main_title='', sub_title='',
+            action_text='Seç', is_done=False, is_interlude=False,
+            badge_color=C_SURFACE_CONTAINER, action_color=C_PRIMARY, border_col=C_CARD_BORDER,
+        )
         values.update(data)
-        super().refresh_view_attrs(rv,index,values)
-        self.title_lbl.text=self.main_title
-        self.identity_lbl.text = self.chapter_key
+        super().refresh_view_attrs(rv, index, values)
+        self.title_lbl.text = self.main_title
+        self.identity_lbl.text = 'Prolog' if self.chapter_key == '0' else self.chapter_key
+        self.identity_lbl.color = C_ON_PRIMARY_CONTAINER if self.is_done else C_MUTED
+        self._key_pill.bg_color = C_PRIMARY_CONTAINER if self.is_done else (
+            C_WARNING if self.is_interlude else C_SURFACE_CONTAINER
+        )
         self.identity_kind.text = 'Prolog' if self.chapter_key == '0' else 'Ara' if self.is_interlude else 'Bölüm'
-        self.sub_lbl.text = self.badge_lbl.text = 'Çevrildi' if self.is_done else 'Bekliyor'
-        self.sub_lbl.color = C_SUCCESS_TEXT if self.is_done else C_MUTED
-        self.badge_lbl.badge_color = C_SUCCESS if self.is_done else C_SECONDARY
-        self.border_color = C_TRANSPARENT
+        self.badge_lbl.text = 'Çevrildi' if self.is_done else 'Bekliyor'
+        self.badge_lbl.badge_color = C_SUCCESS if self.is_done else C_SURFACE_CONTAINER
+        self._sync_sub_label(self.width < dp(350) or sp(1) > dp(1) * 1.2)
+        self.border_color = C_HAIRLINE
 
     def _on_menu_pressed(self, instance):
         if self.chapter_key and self.menu_callback:
@@ -815,7 +962,7 @@ class TOCRecycleRow(RecycleDataViewBehavior, CardBox):
 
     def _on_action_pressed(self, instance):
         if self.chapter_key and self.action_callback:
-            self.action_callback(self.chapter_key,self.is_done)
+            self.action_callback(self.chapter_key, self.is_done)
 
     def on_touch_down(self, touch):
         if self.collide_point(*touch.pos) and not self.act_btn.collide_point(*touch.pos):
@@ -835,6 +982,7 @@ class TOCRecycleRow(RecycleDataViewBehavior, CardBox):
             return True
         return super().on_touch_up(touch)
 
+
 class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
     """Only visible library cards are instantiated; callbacks follow row data."""
     action_callback = ObjectProperty(None, allownone=True)
@@ -849,50 +997,103 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
     badge_text = StringProperty('')
     status_color = ListProperty(C_MUTED)
     can_read = BooleanProperty(False)
+    is_read = BooleanProperty(False)
+    progress_percent = NumericProperty(0)
+    source_label = StringProperty('')
 
     def __init__(self, **kwargs):
-        kwargs.setdefault('height', dp(32) + sp(64))
-        super().__init__(orientation='horizontal', size_hint_y=None,
-                         padding=[dp(12), dp(8), dp(8), dp(8)],
-                         spacing=dp(8), **kwargs)
-        self.identity_lbl = Label(font_size='10.5sp', color=C_MUTED, size_hint_y=None,
-                                  height=sp(18), halign='left', valign='middle', markup=False,
-                                  shorten=True, shorten_from='right', max_lines=1)
-        self.head_lbl = Label(font_size='13sp', color=C_TEXT, bold=True, size_hint_y=None,
-                              height=sp(30), halign='left', valign='middle', markup=False,
-                              shorten=True, shorten_from='right', max_lines=2)
-        self.sub_lbl = Label(font_size='11sp', size_hint_y=None, height=sp(20),
-                             halign='left', valign='middle', markup=False,
-                             shorten=True, shorten_from='right', max_lines=1)
-        body = BoxLayout(orientation='vertical')
-        for label in (self.identity_lbl, self.head_lbl, self.sub_lbl):
+        kwargs.setdefault('height', dp(48) + sp(76))
+        kwargs.setdefault('radius_val', dp(18))
+        super().__init__(orientation='vertical', size_hint_y=None,
+                         padding=[dp(14), dp(8), dp(8), dp(8)],
+                         spacing=dp(4), **kwargs)
+
+        top_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=sp(22), spacing=dp(6))
+        self._src_badge = StatusBadge(
+            text='WCT', size_hint=(None, None), size=(dp(56), sp(20)),
+            pos_hint={'center_y': 0.5}, badge_color=C_SECONDARY_CONTAINER,
+        )
+        self._src_badge.font_size = '10sp'
+        self.identity_lbl = Label(
+            font_size='11sp', color=C_MUTED, size_hint_y=None,
+            height=sp(22), halign='left', valign='middle', markup=False,
+            shorten=True, shorten_from='right', max_lines=1,
+        )
+        self.identity_lbl.bind(size=lambda widget, value: setattr(widget, 'text_size', value))
+        self._read_pill = StatusBadge(
+            text='OKUNDU', size_hint=(None, None), size=(dp(68), sp(20)),
+            pos_hint={'center_y': 0.5}, badge_color=C_PRIMARY_CONTAINER,
+        )
+        self._read_pill.font_size = '9.5sp'
+        top_row.add_widget(self._src_badge)
+        top_row.add_widget(self.identity_lbl)
+        top_row.add_widget(self._read_pill)
+        self.add_widget(top_row)
+
+        mid_row = BoxLayout(orientation='horizontal', spacing=dp(6))
+        body = BoxLayout(orientation='vertical', spacing=dp(2))
+        self.head_lbl = Label(
+            font_size='13.5sp', color=C_TEXT, bold=True, size_hint_y=None,
+            height=sp(38), halign='left', valign='middle', markup=False,
+            shorten=True, shorten_from='right', max_lines=2,
+        )
+        self.sub_lbl = Label(
+            font_size='11sp', size_hint_y=None, height=sp(20),
+            halign='left', valign='middle', markup=False,
+            shorten=True, shorten_from='right', max_lines=1,
+        )
+        for label in (self.head_lbl, self.sub_lbl):
             label.bind(size=lambda widget, value: setattr(widget, 'text_size', value))
             body.add_widget(label)
-        self.add_widget(body)
+        mid_row.add_widget(body)
+
         self.actions = buttons = BoxLayout(spacing=dp(4), size_hint_x=None, width=dp(100))
-        self.btn_read = ModernButton(text='Oku', font_size='12sp', btn_color=C_SUCCESS,
-                                     size_hint=(None,None), size=(dp(48),dp(48)),
-                                     pos_hint={'center_y': .5}, visual_inset=dp(4))
-        self.btn_action = ModernButton(text='Seç', font_size='12sp', btn_color=C_SECONDARY,
-                                       size_hint=(None,None), size=(dp(48),dp(48)),
-                                       pos_hint={'center_y': .5}, visual_inset=dp(4))
-        self.btn_menu = ModernButton(text='⋮', font_size='22sp', btn_color=C_CARD,
-                                     size_hint=(None,None), size=(dp(48),dp(48)),
-                                     pos_hint={'center_y': .5}, visual_inset=dp(4))
+        self.btn_read = ModernButton(
+            text='Oku', font_size='12sp', btn_color=C_PRIMARY_CONTAINER,
+            size_hint=(None, None), size=(dp(48), dp(48)),
+            pos_hint={'center_y': .5}, radius_val=dp(14), visual_inset=dp(6),
+        )
+        self.btn_action = ModernButton(
+            text='Seç', font_size='12sp', btn_color=C_SURFACE_CONTAINER,
+            size_hint=(None, None), size=(dp(48), dp(48)),
+            pos_hint={'center_y': .5}, radius_val=dp(14), visual_inset=dp(6),
+        )
+        self.btn_menu = ModernButton(
+            text='⋮', font_size='20sp', btn_color=C_CARD,
+            size_hint=(None, None), size=(dp(48), dp(48)),
+            pos_hint={'center_y': .5}, radius_val=dp(16), visual_inset=dp(6),
+        )
         self.btn_read.bind(on_release=self._on_read)
         self.btn_action.bind(on_release=self._on_select)
         self.btn_menu.bind(on_release=self._on_menu)
-        for button in (self.btn_action, self.btn_menu): buttons.add_widget(button)
-        self.add_widget(buttons)
-        self.bind(head_text=self._sync_text, identity_text=self._sync_text,
-                  sub_text=self._sync_text, badge_text=self._sync_text,
-                  status_color=self._sync_text, can_read=self._sync_text)
+        for button in (self.btn_action, self.btn_menu):
+            buttons.add_widget(button)
+        mid_row.add_widget(buttons)
+        self.add_widget(mid_row)
+
+        self._prog_bar = SmoothProgressBar(size_hint_y=None, height=dp(4))
+        self.add_widget(self._prog_bar)
+
+        self.bind(
+            head_text=self._sync_text, identity_text=self._sync_text,
+            sub_text=self._sync_text, badge_text=self._sync_text,
+            status_color=self._sync_text, can_read=self._sync_text,
+            is_read=self._sync_text, progress_percent=self._sync_text,
+            source_type=self._sync_text, source_label=self._sync_text,
+        )
         self._sync_text()
 
     def _sync_text(self, *args):
         self.head_lbl.text = self.head_text
-        self.identity_lbl.text = self.identity_text
-        self.sub_lbl.text = self.badge_text + (' · ' if self.badge_text and self.sub_text else '') + self.sub_text
+        src_txt = self.source_label or ('WCT' if self.source_type == 'wct' else 'Syosetu' if self.source_type else '')
+        ident = self.identity_text
+        if src_txt and ident.endswith(f' · {src_txt}'):
+            ident = ident[:-len(f' · {src_txt}')]
+        self.identity_lbl.text = ident
+        self._src_badge.text = src_txt or '—'
+        self._src_badge.badge_color = C_SECONDARY_CONTAINER if self.source_type == 'wct' else C_SURFACE_CONTAINER
+        badge_display = self.badge_text.replace(' · ✓ OKUNDU', '') if self.is_read else self.badge_text
+        self.sub_lbl.text = badge_display + (' · ' if badge_display and self.sub_text else '') + self.sub_text
         self.sub_lbl.color = self.status_color
         self.btn_read.disabled = not self.can_read
         primary, hidden = (self.btn_read, self.btn_action) if self.can_read else (self.btn_action, self.btn_read)
@@ -901,11 +1102,35 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
         if primary.parent is None:
             self.actions.add_widget(primary, index=len(self.actions.children))
 
+        if self.is_read:
+            self._read_pill.text = 'OKUNDU'
+            self._read_pill.badge_color = C_PRIMARY_CONTAINER
+            self._read_pill.width = dp(68)
+            self._read_pill.opacity = 1.0
+        elif not self.can_read and self.progress_percent > 0:
+            self._read_pill.text = f'%{int(self.progress_percent)}'
+            self._read_pill.badge_color = C_SURFACE_CONTAINER
+            self._read_pill.width = dp(46)
+            self._read_pill.opacity = 1.0
+        else:
+            self._read_pill.width = 0
+            self._read_pill.opacity = 0.0
+
+        show_prog = (not self.can_read) and self.progress_percent > 0
+        self._prog_bar.max_val = 100.0
+        self._prog_bar.val = float(max(0, min(100, self.progress_percent)))
+        self._prog_bar.height = dp(4) if show_prog else 0
+        self._prog_bar.opacity = 1.0 if show_prog else 0.0
+
     def refresh_view_attrs(self, rv, index, data):
         # Explicit defaults also clear data omitted by a later recycled record.
-        values = dict(chapter_id='', chapter_key='', source_type='', arc_number=0,
-                      head_text='', identity_text='', sub_text='', badge_text='',
-                      status_color=C_MUTED, can_read=False, action_callback=None, record_token=None)
+        values = dict(
+            chapter_id='', chapter_key='', source_type='', arc_number=0,
+            head_text='', identity_text='', sub_text='', badge_text='',
+            status_color=C_MUTED, can_read=False, is_read=False,
+            progress_percent=0, source_label='',
+            action_callback=None, record_token=None,
+        )
         values.update(data)
         return super().refresh_view_attrs(rv, index, values)
 
@@ -920,6 +1145,25 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
     def _on_menu(self, instance):
         if self.chapter_id and self.action_callback:
             self.action_callback(self.chapter_id, 'menu', self.record_token)
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos) and not self.actions.collide_point(*touch.pos):
+            touch.ud[id(self)] = (touch.x, touch.y)
+        return super().on_touch_down(touch)
+
+    def on_touch_up(self, touch):
+        start = touch.ud.pop(id(self), None)
+        if (
+            start is not None
+            and self.collide_point(*touch.pos)
+            and not self.actions.collide_point(*touch.pos)
+            and abs(touch.x - start[0]) < dp(12)
+            and abs(touch.y - start[1]) < dp(12)
+        ):
+            self._on_menu(self)
+            return True
+        return super().on_touch_up(touch)
+
 
 class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
     """Sözlük sekmesi için kompakt RecycleView satır bileşeni (Anlık arama ve 60 FPS kaydırma)."""
@@ -936,25 +1180,25 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(
             orientation="horizontal",
-            padding=[dp(12), dp(6), dp(8), dp(6)],
+            padding=[dp(12), dp(8), dp(8), dp(8)],
             spacing=dp(6),
             size_hint_y=None,
-            height=dp(60),
+            height=dp(66),
             **kwargs,
         )
         with self.canvas.before:
             Color(*C_CARD)
-            self._bg_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(12)])
+            self._bg_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(14)])
             self._bd_c = Color(*self.border_col)
             self._bd_line = Line(
-                rounded_rectangle=(self.x, self.y, self.width, self.height, dp(12)),
+                rounded_rectangle=(self.x, self.y, self.width, self.height, dp(14)),
                 width=dp(1),
             )
 
         text_col = BoxLayout(orientation="vertical", spacing=dp(2))
         self.lbl = Label(
             text="",
-            font_size="12.5sp",
+            font_size="13sp",
             bold=True,
             color=C_TEXT,
             halign="left",
@@ -986,7 +1230,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
             size_hint=(None, None),
             size=(dp(68), dp(24)),
             pos_hint={"center_y": 0.5},
-            badge_color=C_SECONDARY,
+            badge_color=C_SURFACE_CONTAINER,
         )
         self.add_widget(self.cat_badge)
 
@@ -996,7 +1240,8 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
             size=(dp(64), dp(48)),
             pos_hint={"center_y": 0.5},
             font_size="11sp",
-            btn_color=C_SECONDARY,
+            btn_color=C_SURFACE_CONTAINER,
+            radius_val=dp(14),
             visual_inset=dp(6),
         )
         self.btn_edit.bind(on_release=self._on_edit)
@@ -1009,6 +1254,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
             pos_hint={"center_y": 0.5},
             font_size="11.5sp",
             btn_color=C_DANGER,
+            radius_val=dp(14),
             visual_inset=dp(6),
         )
         self.btn_del.bind(on_release=self._on_del)
@@ -1020,7 +1266,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
         h = max(2.0, float(self.height))
         self._bg_rect.pos = self.pos
         self._bg_rect.size = (w, h)
-        self._bd_line.rounded_rectangle = (self.x, self.y, w, h, dp(12))
+        self._bd_line.rounded_rectangle = (self.x, self.y, w, h, dp(14))
 
     def refresh_view_attrs(self, rv, index, data):
         values = dict(
@@ -1039,9 +1285,9 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
         self.lbl.text = values["combined_text"]
         custom = bool(values["is_custom"])
         cat_text = values["cat_label"] or ("ÖZEL" if custom else "TERİM")
-        self.meta_lbl.text = "ÖZEL TERİM" if custom else cat_text
-        self.meta_lbl.color = C_SUCCESS_TEXT if custom else C_MUTED
-        self._bd_c.rgba = C_HAIRLINE if custom else C_TRANSPARENT
+        self.meta_lbl.text = "ÖZEL TERİM" if custom else f"{cat_text} · Yerleşik"
+        self.meta_lbl.color = C_ACCENT if custom else C_MUTED
+        self._bd_c.rgba = C_HAIRLINE
 
         if self.cat_badge.parent is self:
             self.remove_widget(self.cat_badge)
@@ -1061,7 +1307,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
                 self.remove_widget(self.btn_del)
 
     def _on_edit(self, instance):
-        if not self.is_custom or not self.src_term:
+        if not self.src_term:
             return
         if self.edit_callback:
             self.edit_callback(self.src_term, self.tr_term)
@@ -1117,11 +1363,11 @@ class IllustrationRecycleCard(RecycleDataViewBehavior, ButtonBehavior, CardBox):
     def __init__(self, **kwargs):
         kwargs.setdefault("bg_color", C_CARD)
         kwargs.setdefault("border_color", C_HAIRLINE)
-        kwargs.setdefault("radius_val", dp(14))
+        kwargs.setdefault("radius_val", dp(16))
         super().__init__(
             orientation="vertical",
-            padding=[dp(8), dp(8), dp(8), dp(8)],
-            spacing=dp(6),
+            padding=0,
+            spacing=0,
             **kwargs,
         )
         self._target_thumb = ""
@@ -1153,24 +1399,41 @@ class IllustrationRecycleCard(RecycleDataViewBehavior, ButtonBehavior, CardBox):
         self.placeholder_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
         self._preview_box.add_widget(self.preview_img)
         self._preview_box.add_widget(self.placeholder_lbl)
-        self.add_widget(self._preview_box)
 
+        self._bottom_scrim = CardBox(
+            orientation="horizontal",
+            bg_color=(0.035, 0.043, 0.055, 0.85),
+            border_color=C_TRANSPARENT,
+            radius_val=dp(0),
+            padding=[dp(8), dp(6)],
+            size_hint=(1.0, None),
+            height=dp(36),
+            pos_hint={"x": 0.0, "y": 0.0},
+        )
+        self._title_pill = CardBox(
+            orientation="horizontal",
+            bg_color=C_SURFACE_CONTAINER,
+            border_color=C_TRANSPARENT,
+            radius_val=dp(12),
+            padding=[dp(8), 0],
+        )
         self.title_lbl = Label(
             text="",
-            font_size="12sp",
+            font_size="11sp",
             bold=True,
             color=C_TEXT,
             halign="left",
             valign="middle",
-            size_hint_y=None,
-            height=sp(18) + dp(4),
             shorten=True,
             shorten_from="right",
             max_lines=1,
             markup=False,
         )
         self.title_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
-        self.add_widget(self.title_lbl)
+        self._title_pill.add_widget(self.title_lbl)
+        self._bottom_scrim.add_widget(self._title_pill)
+        self._preview_box.add_widget(self._bottom_scrim)
+        self.add_widget(self._preview_box)
 
         self.sub_lbl = Label(
             text="",
@@ -1179,7 +1442,8 @@ class IllustrationRecycleCard(RecycleDataViewBehavior, ButtonBehavior, CardBox):
             halign="left",
             valign="middle",
             size_hint_y=None,
-            height=sp(15) + dp(2),
+            height=0,
+            opacity=0.0,
             shorten=True,
             shorten_from="right",
             max_lines=1,

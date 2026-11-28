@@ -43,7 +43,7 @@ class APKVerificationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         source = self.root / 'source'; source.mkdir()
         for name in ('main.py', 'src/config.py', 'service/main.py', 'libs/bs4/__init__.py',
-                     'glossary.json', 'icon/app.png', 'fonts/emt_merged.ttf',
+                     'glossary.json', 'icon/app.png', 'icon/presplash.png', 'fonts/emt_merged.ttf',
                      'android_native/p4a_hook.py',
                      'android_native/org/emt/background/TranslationForegroundService.java',
                      'android_native/org/emt/background/UpdateCheckJobService.java',

@@ -21,7 +21,7 @@ class AndroidPackagingTests(unittest.TestCase):
         self.root = self.directory / 'source'; self.root.mkdir()
         self.destination = self.directory / 'build'
         for name in ('main.py', 'src/config.py', 'service/main.py', 'libs/bs4/__init__.py',
-                     'glossary.json', 'icon/app.png', 'fonts/emt_merged.ttf',
+                     'glossary.json', 'icon/app.png', 'icon/presplash.png', 'fonts/emt_merged.ttf',
                      'android_native/p4a_hook.py',
                      'android_native/org/emt/background/TranslationForegroundService.java',
                      'android_native/org/emt/background/UpdateCheckJobService.java',
@@ -45,7 +45,7 @@ class AndroidPackagingTests(unittest.TestCase):
         self.assertEqual(json.loads((self.destination / 'app/config.json').read_text()), {})
         self.assertEqual(set(manifest['files']), {'main.py', 'src/config.py', 'service/main.py',
                                                 'libs/bs4/__init__.py', 'glossary.json', 'icon/app.png',
-                                                'fonts/emt_merged.ttf', 'config.json',
+                                                'icon/presplash.png', 'fonts/emt_merged.ttf', 'config.json',
                                                 'android_native/p4a_hook.py',
                                                 'android_native/org/emt/background/TranslationForegroundService.java',
                                                 'android_native/org/emt/background/UpdateCheckJobService.java',
@@ -191,7 +191,7 @@ class AndroidPackagingTests(unittest.TestCase):
         self.assertIsInstance(report['packages'], dict)
         self.assertIn('p4a.commit', report['android_spec'])
         verification = json.loads((self.destination / 'apk-verification.json').read_text())
-        self.assertEqual(verification[0]['app_files_verified'], 12)
+        self.assertEqual(verification[0]['app_files_verified'], 13)
 
     def test_stale_apk_is_not_accepted_and_is_never_deleted(self):
         prepare(self.root, self.destination)
@@ -272,3 +272,42 @@ class AndroidPackagingTests(unittest.TestCase):
         with self.assertRaises(ValueError) as error: prepare(self.root, self.destination)
         self.assertNotIn(key, str(error.exception))
         self.assertFalse(self.destination.exists())
+
+    def test_presplash_spec_and_hook_configure_dark_splash_and_png(self):
+        import configparser
+        import xml.etree.ElementTree as ET
+        from android_native.p4a_hook import after_apk_build
+
+        spec = configparser.ConfigParser(interpolation=None)
+        spec.read(Path(__file__).resolve().parents[1] / 'buildozer.spec', encoding='utf-8')
+        self.assertEqual(spec['app']['presplash.filename'], '%(source.dir)s/icon/presplash.png')
+        self.assertEqual(spec['app']['android.presplash_color'], '#0E1014')
+
+        dist = self.directory / 'dist'
+        res_values = dist / 'src/main/res/values'
+        res_drawable = dist / 'src/main/res/drawable'
+        res_values.mkdir(parents=True)
+        res_drawable.mkdir(parents=True)
+        (dist / 'src/main/AndroidManifest.xml').write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.emt.test">'
+            '<application><service android:name="org.emt.background.TranslationForegroundService"/></application>'
+            '</manifest>',
+            encoding='utf-8',
+        )
+        (dist / 'AndroidManifest.xml').write_text((dist / 'src/main/AndroidManifest.xml').read_text(), encoding='utf-8')
+        (res_values / 'strings.xml').write_text(
+            '<?xml version="1.0" encoding="utf-8"?><resources><style name="KivySupportCutout">'
+            '<item name="android:windowNoTitle">true</item></style></resources>',
+            encoding='utf-8',
+        )
+        (res_drawable / 'presplash.jpg').write_bytes(b'\x89PNG\r\n\x1a\nfake-png')
+
+        after_apk_build(SimpleNamespace(_dist=SimpleNamespace(dist_dir=dist)))
+        colors = ET.parse(res_values / 'colors.xml').getroot()
+        self.assertEqual(colors.find("./color[@name='emt_presplash_bg']").text, '#0E1014')
+        styles_v31 = ET.parse(dist / 'src/main/res/values-v31/styles.xml').getroot()
+        items = {el.get('name'): el.text for el in styles_v31.findall("./style[@name='KivySupportCutout']/item")}
+        self.assertEqual(items.get('android:windowSplashScreenBackground'), '@color/emt_presplash_bg')
+        self.assertEqual(items.get('android:windowBackground'), '@color/emt_presplash_bg')
+        self.assertFalse((res_drawable / 'presplash.jpg').exists())
+        self.assertTrue((res_drawable / 'presplash.png').is_file())

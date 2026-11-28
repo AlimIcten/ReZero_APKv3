@@ -34,6 +34,7 @@ def library_entry(summary, callback, *, is_read: bool = False):
         status = f'{status} · ✓ OKUNDU'
     data = {'chapter_id': summary.chapter_id, 'chapter_key': summary.chapter_key,
             'source_type': summary.source_type, 'arc_number': summary.arc_number,
+            'source_label': source, 'progress_percent': int(summary.progress_percent),
             'head_text': title, 'identity_text': identity,
             'sub_text': f'%{int(summary.progress_percent)} · {summary.current_index}/{summary.total_paragraphs} paragraf',
             'badge_text': status, 'status_color': color, 'can_read': summary.is_complete,

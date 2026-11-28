@@ -17,6 +17,8 @@ p4a.extra_args = --no-byte-compile-python --native-service=org.emt.background.Tr
 p4a.hook = %(source.dir)s/android_native/p4a_hook.py
 android.add_src = %(source.dir)s/android_native/org
 icon.filename = %(source.dir)s/icon/app.png
+presplash.filename = %(source.dir)s/icon/presplash.png
+android.presplash_color = #0E1014
 orientation = portrait
 fullscreen = 0
 

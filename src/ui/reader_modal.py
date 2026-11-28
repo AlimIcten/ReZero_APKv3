@@ -20,11 +20,13 @@ from .widgets import (
     sp,
     style_scrollview,
     cancel_widget_animations,
-    C_BG,
+    C_BG_DEEP,
     C_CARD,
+    C_HAIRLINE,
     C_MUTED,
     C_PRIMARY,
-    C_SECONDARY,
+    C_PRIMARY_CONTAINER,
+    C_SURFACE_CONTAINER,
     C_SUCCESS,
     C_TEXT,
     C_TRANSPARENT,
@@ -96,6 +98,7 @@ class ChapterReaderModal:
         self._loading_lbl = None
         self._title_lbl = None
         self._sub_lbl = None
+        self._header_loc_lbl = None
         self._scroll = None
         self._btn_read_mark = None
         self._btn_next = None
@@ -134,10 +137,11 @@ class ChapterReaderModal:
         if self._body_wrap is None:
             return
         scroll = self._scroll
+        scroll_content = scroll.children[0] if (scroll is not None and scroll.children) else self._body_wrap
         dist_from_top = 0.0
         was_scrolled = False
-        if scroll is not None and self._body_wrap.height > scroll.height > 0:
-            old_scrollable = self._body_wrap.height - scroll.height
+        if scroll is not None and scroll_content is not None and scroll_content.height > scroll.height > 0:
+            old_scrollable = scroll_content.height - scroll.height
             dist_from_top = max(0.0, (1.0 - float(scroll.scroll_y)) * old_scrollable)
             was_scrolled = dist_from_top > 1.0
 
@@ -163,11 +167,12 @@ class ChapterReaderModal:
         else:
             self._loading_lbl = None
 
-        if was_scrolled and scroll is not None:
+        if was_scrolled and scroll is not None and scroll_content is not None:
             def _restore_scroll(dt, target_dist=dist_from_top):
                 if self._body_wrap is None or self._scroll is not scroll:
                     return
-                new_scrollable = self._body_wrap.height - scroll.height
+                content = scroll.children[0] if scroll.children else self._body_wrap
+                new_scrollable = content.height - scroll.height
                 if new_scrollable > 0:
                     scroll.scroll_y = max(0.0, min(1.0, 1.0 - (target_dist / new_scrollable)))
             Clock.schedule_once(_restore_scroll, 0)
@@ -207,11 +212,14 @@ class ChapterReaderModal:
         self._state = state
         self._is_read = bool(is_read)
         src = "WCT" if state.source_type == "wct" else "Syosetu"
+        key_txt = state.chapter_key or state.chapter_id
         title = state.translated_chapter_title or state.chapter_title or state.chapter_id
+        if self._header_loc_lbl is not None:
+            self._header_loc_lbl.text = f"Arc {state.arc_number} · Bölüm {key_txt}"
         if self._title_lbl is not None:
             self._title_lbl.text = title
         if self._sub_lbl is not None:
-            self._sub_lbl.text = f"{src} · Arc {state.arc_number} · Bölüm {state.chapter_key or state.chapter_id}"
+            self._sub_lbl.text = f"BÖLÜM {key_txt} · {src.upper()} ÇEVİRİSİ"
         self._populate_blocks(state)
         if self._scroll is not None:
             self._scroll.scroll_y = 1.0
@@ -223,7 +231,7 @@ class ChapterReaderModal:
         if self._btn_read_mark is None:
             return
         self._btn_read_mark.text = "✓ Okundu" if self._is_read else "Okundu İşaretle"
-        self._btn_read_mark.btn_color = C_SUCCESS if self._is_read else C_SECONDARY
+        self._btn_read_mark.btn_color = C_SUCCESS if self._is_read else C_SURFACE_CONTAINER
 
     def _step_font(self, delta: int):
         self._font_size = max(12, min(24, self._font_size + delta))
@@ -260,20 +268,34 @@ class ChapterReaderModal:
             size_hint=(1.0, 1.0),
             auto_dismiss=True,
             background="",
-            background_color=(0.04, 0.04, 0.05, 0.99),
+            background_color=(0.02, 0.03, 0.04, 0.99),
         )
         root = CardBox(
             orientation="vertical",
-            bg_color=C_BG,
+            bg_color=C_BG_DEEP,
             border_color=C_TRANSPARENT,
-            padding=[dp(12), dp(12), dp(12), dp(14)],
-            spacing=dp(8),
+            padding=0,
+            spacing=0,
             radius_val=0,
         )
 
-        header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(6))
-        title_box = BoxLayout(orientation="vertical")
-        self._title_lbl = Label(
+        header = CardBox(
+            orientation="horizontal",
+            bg_color=C_BG_DEEP,
+            border_color=C_TRANSPARENT,
+            radius_val=0,
+            size_hint_y=None,
+            height=dp(56),
+            padding=[dp(8), dp(4), dp(12), dp(4)],
+            spacing=dp(6),
+        )
+        btn_close = ModernButton(
+            text="‹", font_size="24sp", btn_color=C_BG_DEEP,
+            size_hint=(None, None), size=(dp(48), dp(48)),
+            radius_val=dp(24), visual_inset=dp(4),
+        )
+        btn_close.bind(on_release=self.dismiss)
+        self._header_loc_lbl = Label(
             text="",
             font_size="14sp",
             bold=True,
@@ -284,13 +306,62 @@ class ChapterReaderModal:
             shorten_from="right",
             markup=False,
         )
-        self._title_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
+        self._header_loc_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
+
+        font_pill = CardBox(
+            orientation="horizontal",
+            bg_color=C_CARD,
+            border_color=C_HAIRLINE,
+            radius_val=dp(20),
+            size_hint=(None, None),
+            size=(dp(104), dp(48)),
+            padding=[dp(4), dp(6)],
+            spacing=dp(2),
+            pos_hint={"center_y": 0.5},
+        )
+        btn_dec = ModernButton(
+            text="A−", font_size="12sp", btn_color=C_CARD,
+            size_hint=(1, 1), radius_val=dp(16),
+        )
+        btn_dec.bind(on_release=lambda *_: self._step_font(-1))
+        font_sep = CardBox(
+            bg_color=C_HAIRLINE, border_color=C_TRANSPARENT,
+            radius_val=0, size_hint=(None, 0.6), width=dp(1),
+            pos_hint={"center_y": 0.5},
+        )
+        btn_inc = ModernButton(
+            text="A+", font_size="12sp", btn_color=C_CARD,
+            size_hint=(1, 1), radius_val=dp(16),
+        )
+        btn_inc.bind(on_release=lambda *_: self._step_font(1))
+        font_pill.add_widget(btn_dec)
+        font_pill.add_widget(font_sep)
+        font_pill.add_widget(btn_inc)
+
+        header.add_widget(btn_close)
+        header.add_widget(self._header_loc_lbl)
+        header.add_widget(font_pill)
+        root.add_widget(header)
+        root.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
+
+        scroll = style_scrollview(ScrollView(do_scroll_x=False, scroll_type=["content", "bars"]))
+        scroll_inner = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            spacing=dp(14),
+            padding=[dp(20), dp(18), dp(20), dp(32)],
+        )
+        scroll_inner.bind(minimum_height=scroll_inner.setter("height"))
+
+        meta_hdr = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(6))
+        meta_hdr.bind(minimum_height=meta_hdr.setter("height"))
         self._sub_lbl = Label(
             text="",
             font_size="11sp",
-            color=C_MUTED,
+            bold=True,
+            color=C_PRIMARY,
             size_hint_y=None,
-            height=sp(16),
+            height=sp(18),
             halign="left",
             valign="middle",
             shorten=True,
@@ -298,47 +369,43 @@ class ChapterReaderModal:
             markup=False,
         )
         self._sub_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
-        title_box.add_widget(self._title_lbl)
-        title_box.add_widget(self._sub_lbl)
-        header.add_widget(title_box)
+        self._title_lbl = FlowLabel(
+            text="",
+            font_size="19sp",
+            bold=True,
+            color=C_TEXT,
+        )
+        meta_hdr.add_widget(self._sub_lbl)
+        meta_hdr.add_widget(self._title_lbl)
+        meta_hdr.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
+        scroll_inner.add_widget(meta_hdr)
 
-        btn_dec = ModernButton(
-            text="A-", font_size="12sp", btn_color=C_SECONDARY,
-            size_hint=(None, None), size=(dp(48), dp(48)), visual_inset=dp(6),
-        )
-        btn_dec.bind(on_release=lambda *_: self._step_font(-1))
-        btn_inc = ModernButton(
-            text="A+", font_size="12sp", btn_color=C_SECONDARY,
-            size_hint=(None, None), size=(dp(48), dp(48)), visual_inset=dp(6),
-        )
-        btn_inc.bind(on_release=lambda *_: self._step_font(1))
-        btn_close = ModernButton(
-            text="Kapat", font_size="12sp", btn_color=C_CARD,
-            size_hint=(None, None), size=(dp(64), dp(48)), visual_inset=dp(6),
-        )
-        btn_close.bind(on_release=self.dismiss)
-        header.add_widget(btn_dec)
-        header.add_widget(btn_inc)
-        header.add_widget(btn_close)
-        root.add_widget(header)
-
-        scroll = style_scrollview(ScrollView(do_scroll_x=False, scroll_type=["content", "bars"]))
         body_wrap = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=dp(12),
-            padding=[dp(8), dp(10), dp(8), dp(28)],
+            spacing=dp(14),
         )
         body_wrap.bind(minimum_height=body_wrap.setter("height"))
-        scroll.add_widget(body_wrap)
+        scroll_inner.add_widget(body_wrap)
+        scroll.add_widget(scroll_inner)
         self._scroll = scroll
         self._body_wrap = body_wrap
         root.add_widget(scroll)
 
-        footer = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(6))
+        root.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
+        footer = CardBox(
+            orientation="horizontal",
+            bg_color=C_CARD,
+            border_color=C_TRANSPARENT,
+            radius_val=0,
+            size_hint_y=None,
+            height=dp(60),
+            padding=[dp(12), dp(6)],
+            spacing=dp(8),
+        )
         self._btn_read_mark = ModernButton(
-            text="Okundu İşaretle", font_size="12sp", btn_color=C_SECONDARY,
-            size_hint_y=None, height=dp(48), visual_inset=dp(4),
+            text="Okundu İşaretle", font_size="12sp", btn_color=C_SURFACE_CONTAINER,
+            size_hint_y=None, height=dp(48), radius_val=dp(20), visual_inset=dp(4),
         )
         def _toggle(*_):
             if self._state is not None and callable(self._on_toggle_read):
@@ -347,8 +414,9 @@ class ChapterReaderModal:
         self._btn_read_mark.bind(on_release=_toggle)
 
         btn_epub = ModernButton(
-            text="EPUB", font_size="12sp", btn_color=C_SECONDARY,
-            size_hint=(None, None), size=(dp(68), dp(48)), visual_inset=dp(4),
+            text="EPUB", font_size="12sp", btn_color=C_SURFACE_CONTAINER,
+            size_hint=(None, None), size=(dp(72), dp(48)),
+            radius_val=dp(20), visual_inset=dp(4),
         )
         btn_epub.bind(on_release=lambda *_: (
             self._on_open_external(self._state)
@@ -356,8 +424,8 @@ class ChapterReaderModal:
         ))
 
         self._btn_next = ModernButton(
-            text="Sonraki ›", font_size="12sp", btn_color=C_PRIMARY,
-            size_hint_y=None, height=dp(48), visual_inset=dp(4),
+            text="Sonraki ›", font_size="12sp", btn_color=C_PRIMARY_CONTAINER,
+            size_hint_y=None, height=dp(48), radius_val=dp(20), visual_inset=dp(4),
         )
         self._btn_next.bind(on_release=lambda *_: (
             self._on_next_chapter(self._state)
@@ -378,6 +446,7 @@ class ChapterReaderModal:
                 self._body_labels = []
                 self._body_lbl = None
                 self._loading_lbl = None
+                self._header_loc_lbl = None
             cancel_widget_animations(scroll)
 
         popup.bind(on_dismiss=closed)

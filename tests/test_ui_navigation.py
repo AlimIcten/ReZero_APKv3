@@ -372,6 +372,38 @@ class UINavigationTests(unittest.TestCase):
             self.assertIsNone(layout.gallery_screen._popup)
             app.on_stop()
 
+    def test_five_tab_nav_bar_and_contextual_settings_header_roundtrip(self):
+        import main
+        from src.ui.widgets import HeaderIconButton, NavigationButton
+        from tools.benchmark_ui import synthetic_layout
+
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
+            app = main.EMTTranslatorApp(services=layout.services)
+            app.root = layout
+            nav_children = [c for c in layout._navigation_bar.children if isinstance(c, NavigationButton)]
+            self.assertEqual(len(nav_children), 5)
+            self.assertIsInstance(layout.tab_btn_settings, HeaderIconButton)
+            self.assertIs(layout.tab_btn_settings.parent, layout.header_banner)
+
+            layout.switch_tab('library')
+            self.settle(layout)
+            layout.tab_btn_settings.dispatch('on_press')
+            self.settle(layout)
+            self.assertEqual(layout.sm.current, 'settings')
+            self.assertEqual(layout._navigation_bar.height, 0)
+            self.assertTrue(layout._navigation_bar.disabled)
+            self.assertEqual(layout._header_title_lbl.text, 'Ayarlar')
+            self.assertFalse(layout._header_back_btn.disabled)
+
+            # Android back key from Settings returns to the last active main tab ('library')
+            self.assertTrue(app._on_keyboard(None, 27))
+            self.settle(layout)
+            self.assertEqual(layout.sm.current, 'library')
+            self.assertGreater(layout._navigation_bar.height, 0)
+            self.assertFalse(layout._navigation_bar.disabled)
+            self.assertEqual(layout._header_title_lbl.text, 'EMT Translator')
+            app.on_stop()
+
 
 if __name__ == '__main__':
     unittest.main()

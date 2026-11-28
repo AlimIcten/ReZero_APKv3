@@ -10,8 +10,9 @@ class UIThemeTests(unittest.TestCase):
     def test_controls_keep_readable_text_in_normal_pressed_and_disabled_states(self):
         from src.ui import theme
         from src.ui.widgets import ModernButton, StatusBadge
-        for color in (theme.C_PRIMARY, theme.C_SECONDARY, theme.C_SUCCESS,
-                      theme.C_WARNING, theme.C_DANGER, (1, .9, .7, 1)):
+        for color in (theme.C_PRIMARY, theme.C_PRIMARY_CONTAINER, theme.C_SECONDARY,
+                      theme.C_SECONDARY_CONTAINER, theme.C_SURFACE_CONTAINER,
+                      theme.C_SUCCESS, theme.C_WARNING, theme.C_DANGER, (1, .9, .7, 1)):
             with self.subTest(color=color):
                 button = ModernButton(text='İşlem 日本語', btn_color=color)
                 for disabled, state in ((False, 'normal'), (False, 'down'), (True, 'normal')):
@@ -98,12 +99,24 @@ class UIThemeTests(unittest.TestCase):
         vertices = list(icon._mesh.vertices)
         icon.tint = (.8, .6, .9, 1)
         self.assertEqual(list(icon._mesh.vertices), vertices)
-        for kind in ('translate', 'toc', 'library', 'models', 'settings'):
+        for kind in ('translate', 'toc', 'library', 'models', 'settings', 'back'):
             icon.kind = kind
             icon.size = (32, 32)
             self.assertEqual(tuple(icon.canvas.children), instructions)
             self.assertTrue(icon._mesh.indices)
             self.assertLess(max(icon._mesh.indices), len(icon._mesh.vertices) // 4)
+
+    def test_header_icon_button_preserves_label_texture_and_toggles_dot(self):
+        from src.ui.widgets import HeaderIconButton
+        from src.ui.theme import C_PRIMARY, C_TRANSPARENT
+        btn = HeaderIconButton(text='Ayarlar', kind='settings')
+        tex = btn.label.texture
+        btn.active = True
+        btn.show_dot = True
+        self.assertIs(btn.label.texture, tex)
+        self.assertEqual(tuple(btn._dot_c.rgba), C_PRIMARY)
+        btn.show_dot = False
+        self.assertEqual(tuple(btn._dot_c.rgba), C_TRANSPARENT)
 
 
 if __name__ == '__main__':

@@ -8,7 +8,9 @@ from .widgets import (
     BoxLayout, Image, Label, GridLayout, ScrollView, ModalView, Screen, ScreenManager, NoTransition, Window,
     RecycleView, RecycleBoxLayout, dp, sp, CardBox, ModernButton, SelectorButton, ModernInput,
     SmoothProgressBar, StatusBadge, FlowLabel, Disclosure, cancel_widget_animations, style_scrollview,
-    C_DANGER, C_MUTED, C_PRIMARY, C_SECONDARY, C_SUCCESS, C_SUCCESS_TEXT, C_TEXT, C_WARNING,
+    C_BG, C_BG_DEEP, C_DANGER, C_MUTED, C_PRIMARY, C_PRIMARY_CONTAINER, C_ON_PRIMARY_CONTAINER,
+    C_SECONDARY, C_SECONDARY_CONTAINER, C_ON_SECONDARY_CONTAINER, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
+    C_SUCCESS, C_SUCCESS_TEXT, C_TEXT, C_WARNING, C_ACCENT,
     C_CARD, C_SURFACE_LOW, C_INPUT_BG, C_HAIRLINE, C_TRANSPARENT,
 )
 
@@ -44,124 +46,225 @@ class ControllerScreen(Screen):
 
 class TranslationView(ControllerScreen):
     def build_content(self):
-        root = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None,
+        root = BoxLayout(orientation="vertical", spacing=dp(12), size_hint_y=None,
                          padding=[0, dp(4), 0, dp(16)])
         root.bind(minimum_height=root.setter('height'))
 
-        def stack(card=True):
+        def stack(card=True, radius=20):
             cls = CardBox if card else BoxLayout
-            box = cls(orientation='vertical', padding=[dp(14), dp(12)] if card else 0,
-                      spacing=dp(8), size_hint_y=None)
+            kwargs = {'bg_color': C_CARD, 'radius_val': dp(radius)} if card else {}
+            box = cls(orientation='vertical', padding=[dp(16), dp(14)] if card else 0,
+                      spacing=dp(8), size_hint_y=None, **kwargs)
             box.bind(minimum_height=box.setter('height'))
             return box
 
-        def action(text, callback, color=C_SECONDARY, **extra):
+        def action(text, callback, color=C_SURFACE_CONTAINER, **extra):
             button = ModernButton(text=text, font_size='13sp', btn_color=color,
                                   size_hint_y=None, height=dp(48), **extra)
             button.bind(on_press=callback)
             return button
 
+        # 1. "Kaldığın Yer" Hero Card
         self.resume_card = stack()
-        self.resume_card.spacing = dp(4)
-        self.resume_card.add_widget(FlowLabel(text='Kaldığın yer', font_size='12sp', color=C_MUTED))
-        self.resume_info_lbl = FlowLabel(text='Kayıtlı ilerleme yok', font_size='13.5sp', color=C_MUTED)
+        self.resume_card.spacing = dp(8)
+        resume_top = BoxLayout(orientation='horizontal', size_hint_y=None, height=sp(24), spacing=dp(8))
+        self.resume_source_badge = StatusBadge(
+            text='WCT · İngilizce',
+            size_hint=(None, None),
+            size=(dp(120), sp(24)),
+            badge_color=C_SECONDARY_CONTAINER,
+        )
+        self.resume_source_badge.font_size = '10.5sp'
+        resume_kicker = Label(
+            text='Kaldığın Yer', font_size='11.5sp', color=C_MUTED,
+            halign='right', valign='middle', markup=False,
+        )
+        resume_kicker.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        resume_top.add_widget(self.resume_source_badge)
+        resume_top.add_widget(resume_kicker)
+        self.resume_card.add_widget(resume_top)
+
+        self.resume_title_lbl = FlowLabel(text='Arc 7 · Bölüm 1', font_size='18sp', bold=True, color=C_TEXT)
+        self.resume_card.add_widget(self.resume_title_lbl)
+        self.resume_info_lbl = FlowLabel(text='Kayıtlı ilerleme yok', font_size='12.5sp', color=C_MUTED)
         self.resume_card.add_widget(self.resume_info_lbl)
-        self.btn_load_next = action('Sonrakini Seç (1)', self.controller._on_apply_smart_next_chapter,
-                                    visual_inset=dp(4), radius_val=dp(12))
+        self.btn_load_next = action(
+            'Sonrakini Seç (1)',
+            self.controller._on_apply_smart_next_chapter,
+            C_PRIMARY_CONTAINER,
+            visual_inset=dp(2),
+            radius_val=dp(22),
+        )
         self.resume_card.add_widget(self.btn_load_next)
         root.add_widget(self.resume_card)
 
+        # 2. Çeviri Kurulum Kartı
         config_card = stack()
-        config_card.add_widget(FlowLabel(text='Çeviri kaynağı', font_size='12sp', color=C_MUTED))
-        src_btn_h = dp(8) + sp(40)
-        src_row = CardBox(orientation='horizontal', bg_color=C_INPUT_BG, border_color=C_HAIRLINE,
-                          radius_val=dp(14), padding=dp(4), spacing=dp(4),
-                          size_hint_y=None, height=src_btn_h + dp(8))
-        self.btn_src_wct = action('WCT\nİngilizce', lambda _: self.controller.set_source('wct'),
-                                  C_PRIMARY, radius_val=dp(10))
-        self.btn_src_syo = action('Syosetu\nJaponca', lambda _: self.controller.set_source('syosetu'),
-                                  C_INPUT_BG, radius_val=dp(10))
+        config_card.spacing = dp(10)
+        src_btn_h = dp(48)
+        src_row = CardBox(
+            orientation='horizontal', bg_color=C_SURFACE_CONTAINER, border_color=C_HAIRLINE,
+            radius_val=dp(24), padding=dp(4), spacing=dp(4),
+            size_hint_y=None, height=src_btn_h + dp(8),
+        )
+        self.btn_src_wct = action(
+            'WCT (İngilizce)',
+            lambda _: self.controller.set_source('wct'),
+            C_PRIMARY_CONTAINER,
+            radius_val=dp(20),
+        )
+        self.btn_src_syo = action(
+            'Syosetu (Japonca)',
+            lambda _: self.controller.set_source('syosetu'),
+            C_SURFACE_CONTAINER,
+            radius_val=dp(20),
+        )
         for button in (self.btn_src_wct, self.btn_src_syo):
             button.height = src_btn_h
-            button.font_size = '12sp'
+            button.font_size = '12.5sp'
             button.halign = 'center'
             button.valign = 'middle'
             button.bind(size=lambda w, s: setattr(w, 'text_size', (max(1, s[0] - dp(8)), s[1])))
             src_row.add_widget(button)
         config_card.add_widget(src_row)
 
-        # Full-width rows keep the stepper targets and exact chapter keys usable
-        # at 360 dp and large system text, without shrinking the type.
-        config_card.add_widget(FlowLabel(text='Hedef Arc', font_size='12sp', color=C_MUTED))
-        arc_row = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(50))
-        self.btn_arc_minus = action('−', lambda _: self.controller._step_arc(-1), radius_val=dp(12))
-        self.btn_arc_plus = action('+', lambda _: self.controller._step_arc(1), radius_val=dp(12))
+        # Compact inline Hedef Arc row with >=48dp stepper touch targets
+        arc_row = BoxLayout(orientation='horizontal', spacing=dp(8), size_hint_y=None, height=dp(52))
+        arc_lbl = Label(
+            text='Hedef Arc', font_size='13.5sp', bold=True, color=C_TEXT,
+            halign='left', valign='middle', markup=False,
+        )
+        arc_lbl.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        arc_capsule = CardBox(
+            orientation='horizontal',
+            bg_color=C_SURFACE_CONTAINER,
+            border_color=C_HAIRLINE,
+            radius_val=dp(26),
+            padding=dp(2),
+            spacing=dp(2),
+            size_hint=(None, None),
+            size=(dp(152), dp(52)),
+        )
+        self.btn_arc_minus = action('−', lambda _: self.controller._step_arc(-1), C_SURFACE_CONTAINER, radius_val=dp(24))
+        self.btn_arc_plus = action('+', lambda _: self.controller._step_arc(1), C_SURFACE_CONTAINER, radius_val=dp(24))
         for button in (self.btn_arc_minus, self.btn_arc_plus):
-            button.size_hint_x = None
-            button.width = dp(50)
-            button.height = dp(50)
+            button.size_hint = (None, None)
+            button.size = (dp(48), dp(48))
             button.font_size = '17sp'
-        self.arc_input = ModernInput(text='7', input_filter='int', halign='center')
+        self.arc_input = ModernInput(
+            text='7', input_filter='int', halign='center',
+            size_hint=(None, None), size=(dp(48), dp(48)), radius_val=dp(16),
+        )
         self.arc_input.ti.bind(text=lambda *_: (
             self.controller.queue_resume_refresh(),
             self.controller._update_start_button_summary(),
         ))
-        arc_row.add_widget(self.btn_arc_minus)
-        arc_row.add_widget(self.arc_input)
-        arc_row.add_widget(self.btn_arc_plus)
+        arc_capsule.add_widget(self.btn_arc_minus)
+        arc_capsule.add_widget(self.arc_input)
+        arc_capsule.add_widget(self.btn_arc_plus)
+        arc_row.add_widget(arc_lbl)
+        arc_row.add_widget(arc_capsule)
         config_card.add_widget(arc_row)
-        config_card.add_widget(FlowLabel(text='Bölüm veya aralık · 0, 11.5, 75B, 1-5',
-                                        color=C_MUTED, font_size='12sp'))
-        self.range_input = ModernInput(text='1', hint_text='Bölüm veya aralık',
-                                      clearable=True, size_hint_y=None, height=dp(50))
+
+        config_card.add_widget(FlowLabel(
+            text='Bölüm veya aralık · Örn: 0, 11.5, 75B, 1-5',
+            color=C_MUTED, font_size='12sp',
+        ))
+        self.range_input = ModernInput(
+            text='1', hint_text='Örn: 0, 11.5, 75B, 1-5',
+            clearable=True, size_hint_y=None, height=dp(50), radius_val=dp(14),
+        )
         self.range_input.ti.bind(text=lambda *_: self.controller._update_start_button_summary())
         config_card.add_widget(self.range_input)
         root.add_widget(config_card)
 
-        self.start_btn = action('Çeviriyi Başlat', self.controller.start_translation, C_PRIMARY,
-                                radius_val=dp(16))
+        self.start_btn = action(
+            'Çeviriyi Başlat', self.controller.start_translation, C_PRIMARY,
+            radius_val=dp(26),
+        )
         self.start_btn.font_size = '14.5sp'
         self.start_btn.height = dp(54)
 
+        # 3. Canlı İlerleme Kartı
         self.progress_card = progress_card = stack()
-        progress_card.padding = [dp(14), dp(10)]
-        progress_card.spacing = dp(6)
-        self.status_badge = StatusBadge(text='HAZIR', size_hint=(None, None),
-                                       size=(max(dp(104), sp(92)), max(dp(26), sp(24))),
-                                       badge_color=C_SECONDARY)
+        progress_card.padding = [dp(16), dp(14)]
+        progress_card.spacing = dp(8)
+
+        prog_top = BoxLayout(orientation='horizontal', size_hint_y=None, height=max(dp(26), sp(24)), spacing=dp(8))
+        self.status_badge = StatusBadge(
+            text='HAZIR', size_hint=(None, None),
+            size=(max(dp(104), sp(92)), max(dp(26), sp(24))),
+            badge_color=C_SURFACE_CONTAINER,
+        )
         self.status_badge.font_size = '10.5sp'
-        progress_card.add_widget(self.status_badge)
-        self.status_label = FlowLabel(text='Kaynak ve bölüm seçip başlayabilirsiniz.', font_size='13.5sp')
-        progress_card.add_widget(self.status_label)
-        self.progress_bar = SmoothProgressBar(size_hint_y=None, height=dp(6))
+        self.active_model_badge = StatusBadge(
+            text='gemini-2.5-flash', size_hint=(None, None),
+            size=(dp(142), max(dp(26), sp(24))),
+            badge_color=C_SURFACE_CONTAINER,
+        )
+        self.active_model_badge.font_size = '10sp'
+        self.active_model_badge.shorten = True
+        self.active_model_badge.shorten_from = 'right'
+        prog_top.add_widget(self.status_badge)
+        prog_top.add_widget(BoxLayout())
+        prog_top.add_widget(self.active_model_badge)
+        progress_card.add_widget(prog_top)
+
+        status_row = BoxLayout(orientation='horizontal', size_hint_y=None, spacing=dp(8))
+        self.status_label = FlowLabel(text='Kaynak ve bölüm seçip başlayabilirsiniz.', font_size='13.5sp', bold=True)
+        self.progress_pct_label = Label(
+            text='%0', font_size='13.5sp', bold=True, color=C_ACCENT,
+            size_hint=(None, None), size=(dp(48), dp(24)),
+            halign='right', valign='top', markup=False,
+        )
+        self.progress_pct_label.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        self.status_label.bind(height=lambda w, h: setattr(status_row, 'height', max(dp(26), h)))
+        status_row.height = max(dp(26), self.status_label.height)
+        status_row.add_widget(self.status_label)
+        status_row.add_widget(self.progress_pct_label)
+        progress_card.add_widget(status_row)
+
+        self.progress_bar = SmoothProgressBar(size_hint_y=None, height=dp(8))
         progress_card.add_widget(self.progress_bar)
-        self.progress_detail_label = FlowLabel(text='Henüz paragraf ilerlemesi yok.',
-                                              font_size='11.5sp', color=C_MUTED)
+        self.progress_detail_label = FlowLabel(
+            text='Henüz paragraf ilerlemesi yok.',
+            font_size='12sp', color=C_MUTED,
+        )
         progress_card.add_widget(self.progress_detail_label)
-        root.add_widget(progress_card)
+        progress_card.add_widget(CardBox(
+            bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0,
+            size_hint_y=None, height=dp(1),
+        ))
 
         self.mini_log_label = FlowLabel(text='> EMT Translator hazır.\n', color=C_MUTED, font_size='12sp')
         self.mini_log_scroll = _top_aligned_log_scroll(self.mini_log_label, dp(160))
         log_panel = stack(card=False)
         log_panel.add_widget(_row(
-            _button('Kopyala', self.controller._copy_logs_to_clipboard),
-            _button('Temizle', self.controller._clear_logs),
+            _button('Kopyala', self.controller._copy_logs_to_clipboard, C_SURFACE_HIGH, radius_val=dp(14), visual_inset=dp(2)),
+            _button('Temizle', self.controller._clear_logs, C_SURFACE_HIGH, radius_val=dp(14), visual_inset=dp(2)),
         ))
         log_panel.add_widget(self.mini_log_scroll)
-        self.log_disclosure = Disclosure('İşlem ayrıntıları', log_panel)
-        root.add_widget(self.log_disclosure)
+        self.log_disclosure = Disclosure('İşlem ayrıntıları', log_panel, bg_color=C_SURFACE_CONTAINER, radius_val=dp(14))
+        progress_card.add_widget(self.log_disclosure)
 
         operations = stack(card=False)
-        operations.add_widget(FlowLabel(text='Sıfırlama kayıtlı çevirileri siler. EPUB dosyaları korunur.',
-                                       font_size='12sp', color=C_MUTED))
-        self.reset_cp_btn = action('Seçili Aralığı Sıfırla', self.controller.clear_selected_checkpoints,
-                                   C_WARNING)
-        self.reset_all_btn = action('Tüm Bölümleri Sıfırla', self.controller.clear_all_checkpoints,
-                                    C_DANGER)
+        operations.add_widget(FlowLabel(
+            text='Sıfırlama kayıtlı çevirileri siler. EPUB dosyaları korunur.',
+            font_size='12sp', color=C_MUTED,
+        ))
+        self.reset_cp_btn = action(
+            'Seçili Aralığı Sıfırla', self.controller.clear_selected_checkpoints,
+            C_WARNING, radius_val=dp(14),
+        )
+        self.reset_all_btn = action(
+            'Tüm Bölümleri Sıfırla', self.controller.clear_all_checkpoints,
+            C_DANGER, radius_val=dp(14),
+        )
         operations.add_widget(self.reset_cp_btn)
         operations.add_widget(self.reset_all_btn)
-        self.operations_disclosure = Disclosure('Bölüm işlemleri', operations)
-        root.add_widget(self.operations_disclosure)
+        self.operations_disclosure = Disclosure('Bölüm işlemleri', operations, bg_color=C_SURFACE_CONTAINER, radius_val=dp(14))
+        progress_card.add_widget(self.operations_disclosure)
+        root.add_widget(progress_card)
 
         self.viewport = style_scrollview(ScrollView(do_scroll_x=False))
         self.viewport.add_widget(root)
@@ -263,31 +366,48 @@ def _format_arc_choice_label(arc: int, title: str) -> str:
     return f'{prefix}: {clean}'
 
 
+def _sheet_handle():
+    return CardBox(
+        bg_color=C_SURFACE_HIGH,
+        border_color=C_TRANSPARENT,
+        radius_val=dp(2),
+        size_hint=(None, None),
+        size=(dp(40), dp(4)),
+        pos_hint={'center_x': 0.5},
+    )
+
+
 class TOCView(ControllerScreen):
     def build_content(self):
         self._popup = None
         self._filter = 'all'
         root = BoxLayout(orientation='vertical', spacing=dp(6))
-        self.btn_toc_wct = _button('WCT · İngilizce', lambda _: self.controller._set_toc_source('wct'), C_PRIMARY)
-        self.btn_toc_syo = _button('Syosetu · Japonca', lambda _: self.controller._set_toc_source('syosetu'))
-        self.source_select = _button('WCT', lambda _: self.show_sources(), button_class=SelectorButton)
-        self.source_select.size_hint_x = .45
-        self.toc_arc_lbl = _button('Arc 7', lambda _: self.show_arcs(), button_class=SelectorButton)
-        self.toc_arc_lbl.size_hint_x = .55
+        self.btn_toc_wct = _button('WCT · İngilizce', lambda _: self.controller._set_toc_source('wct'), C_PRIMARY, radius_val=dp(18))
+        self.btn_toc_syo = _button('Syosetu · Japonca', lambda _: self.controller._set_toc_source('syosetu'), C_SURFACE_CONTAINER, radius_val=dp(18))
+        self.source_select = _button(
+            'WCT', lambda _: self.show_sources(), C_CARD,
+            button_class=SelectorButton, border_color=C_HAIRLINE, radius_val=dp(20), visual_inset=dp(2),
+        )
+        self.source_select.size_hint_x = .40
+        self.toc_arc_lbl = _button(
+            'Arc 7', lambda _: self.show_arcs(), C_PRIMARY_CONTAINER,
+            button_class=SelectorButton, radius_val=dp(20), visual_inset=dp(2),
+        )
+        self.toc_arc_lbl.size_hint_x = .60
         selectors = _row(self.source_select, self.toc_arc_lbl)
         root.add_widget(selectors)
-        self.toc_arc_title_lbl = FlowLabel(text='', color=C_MUTED, font_size='11sp')
+        self.toc_arc_title_lbl = FlowLabel(text='', color=C_MUTED, font_size='12sp')
         root.add_widget(self.toc_arc_title_lbl)
         heading = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(4))
-        title = Label(text='Bölüm Listesi', font_size='16sp', bold=True, color=C_TEXT,
+        title = Label(text='Bölüm Listesi', font_size='17sp', bold=True, color=C_TEXT,
                       halign='left', valign='middle', markup=False)
         title.bind(size=lambda w, v: setattr(w, 'text_size', v))
-        self.total_label = Label(text='0 bölüm', font_size='11sp', color=C_MUTED,
-                                 size_hint_x=None, width=dp(70), markup=False)
+        self.total_label = Label(text='0 bölüm', font_size='11.5sp', color=C_MUTED,
+                                 size_hint_x=None, width=dp(74), markup=False)
         self.total_label.bind(texture_size=lambda widget, size: setattr(
-            widget, 'width', max(dp(70), size[0] + dp(8))))
+            widget, 'width', max(dp(74), size[0] + dp(8))))
         menu = ModernButton(text='⋮', font_size='22sp', btn_color=C_CARD,
-                             size_hint_x=None, width=dp(48), visual_inset=dp(6))
+                            size_hint_x=None, width=dp(48), radius_val=dp(16), visual_inset=dp(6))
         menu.bind(on_release=lambda *_: self.show_operations())
         heading.add_widget(title)
         heading.add_widget(self.total_label)
@@ -300,21 +420,23 @@ class TOCView(ControllerScreen):
             clearable=True,
             size_hint_y=None,
             height=dp(48),
+            radius_val=dp(14),
         )
         self.toc_search_input.ti.bind(text=lambda *_: self.controller.queue_toc_filter())
         self.btn_toc_filter = ModernButton(
             text='Tümü',
             font_size='11.5sp',
-            btn_color=C_SECONDARY,
+            btn_color=C_CARD,
+            border_color=C_HAIRLINE,
             size_hint=(None, None),
             size=(dp(82), dp(48)),
-            radius_val=dp(12),
-            visual_inset=dp(6),
+            radius_val=dp(14),
+            visual_inset=dp(4),
         )
         self.btn_toc_filter.bind(on_release=lambda *_: self.cycle_filter())
         self.btn_toc_jump = ModernButton(
-            text='Sona', font_size='11.5sp', btn_color=C_SECONDARY,
-            size_hint=(None, None), size=(dp(56), dp(48)), radius_val=dp(12), visual_inset=dp(6),
+            text='Sona', font_size='11.5sp', btn_color=C_CARD, border_color=C_HAIRLINE,
+            size_hint=(None, None), size=(dp(56), dp(48)), radius_val=dp(14), visual_inset=dp(4),
         )
         self.btn_toc_jump.bind(on_release=lambda *_: self.controller._on_toc_jump_latest())
         self._toc_tools_box.add_widget(self.toc_search_input)
@@ -323,7 +445,8 @@ class TOCView(ControllerScreen):
         root.add_widget(self._toc_tools_box)
 
         self._toc_root = root
-        self._empty_box = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), size_hint_y=None)
+        self._empty_box = CardBox(orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+                                  radius_val=dp(20), padding=dp(16), spacing=dp(10), size_hint_y=None)
         self._empty_box.bind(minimum_height=self._empty_box.setter('height'))
         self._empty_box.add_widget(FlowLabel(
             text='Bu Arc için kayıtlı bölüm listesi yok.',
@@ -331,15 +454,17 @@ class TOCView(ControllerScreen):
         self._empty_box.add_widget(FlowLabel(
             text='Kaynaktan güncel listeyi çekerek bölümleri görüntüleyebilirsiniz.',
             font_size='12sp', color=C_MUTED))
-        self.btn_toc_empty_fetch = _button('Listeyi Çek', self.controller._on_fetch_toc_pressed, C_PRIMARY)
+        self.btn_toc_empty_fetch = _button('Listeyi Çek', self.controller._on_fetch_toc_pressed, C_PRIMARY, radius_val=dp(22))
         self._empty_box.add_widget(self.btn_toc_empty_fetch)
         self.toc_rv = style_scrollview(RecycleView(do_scroll_x=False, scroll_type=['content', 'bars']))
-        self.toc_layout = RecycleBoxLayout(default_size=(None,dp(20)+sp(48)),
-            default_size_hint=(1,None),size_hint_y=None,orientation='vertical',spacing=dp(6),
-            padding=[0, dp(2), 0, dp(12)])
+        self.toc_layout = RecycleBoxLayout(
+            default_size=(None, dp(22) + sp(48)),
+            default_size_hint=(1, None), size_hint_y=None, orientation='vertical', spacing=dp(6),
+            padding=[0, dp(2), 0, dp(12)],
+        )
         self.toc_layout.bind(minimum_height=self.toc_layout.setter('height'))
         self.toc_rv.add_widget(self.toc_layout)
-        self.toc_rv.viewclass='TOCRecycleRow'
+        self.toc_rv.viewclass = 'TOCRecycleRow'
         root.add_widget(self.toc_rv)
         self.operations = Disclosure('Liste işlemleri', self._build_operations)
         # The list is the only vertical viewport. Operations live in a modal.
@@ -367,7 +492,8 @@ class TOCView(ControllerScreen):
         self._filter = name
         labels = {'all': 'Tümü', 'done': 'Çevrildi', 'pending': 'Bekliyor'}
         self.btn_toc_filter.text = labels.get(name, 'Tümü')
-        self.btn_toc_filter.btn_color = C_PRIMARY if name != 'all' else C_SECONDARY
+        self.btn_toc_filter.btn_color = C_PRIMARY_CONTAINER if name != 'all' else C_CARD
+        self.btn_toc_filter.border_color = C_TRANSPARENT if name != 'all' else C_HAIRLINE
         self.controller.queue_toc_filter()
 
     def update_catalog_summary(self, arc_title, total, untranslated, *, done_count=None):
@@ -391,9 +517,16 @@ class TOCView(ControllerScreen):
 
     def _show_panel(self, title, content):
         self.dismiss_actions()
-        popup = ModalView(size_hint=(.92, .78), auto_dismiss=True,
-                          background='', background_color=(0, 0, 0, 0.65))
-        card = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), radius_val=dp(20))
+        popup = ModalView(
+            size_hint=(.96, .78), pos_hint={'center_x': 0.5, 'y': 0.01},
+            auto_dismiss=True, background='', background_color=(0, 0, 0, 0.72),
+        )
+        card = CardBox(
+            orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+            padding=dp(16), spacing=dp(10), radius_val=dp(22),
+        )
+        handle = _sheet_handle()
+        card.add_widget(handle)
         title_label = FlowLabel(text=title, font_size='17sp', bold=True)
         card.add_widget(title_label)
         scroll = style_scrollview(ScrollView(do_scroll_x=False))
@@ -401,10 +534,10 @@ class TOCView(ControllerScreen):
             content.parent.remove_widget(content)
         scroll.add_widget(content)
         card.add_widget(scroll)
-        close = _button('Kapat', self.dismiss_actions)
+        close = _button('Kapat', self.dismiss_actions, C_SURFACE_CONTAINER, radius_val=dp(20))
         card.add_widget(close)
         popup.add_widget(card)
-        _fit_popup(popup, content, title_label, close)
+        _fit_popup(popup, content, handle, title_label, close)
         def closed(*args):
             if self._popup is popup:
                 self._popup = None
@@ -429,11 +562,11 @@ class TOCView(ControllerScreen):
         arcs = manager.get_available_arcs(self.controller.toc_selected_source)
         for arc in arcs:
             text = _format_arc_choice_label(arc, manager.get_arc_title_tr(arc))
-            color = C_PRIMARY if arc == self.controller.toc_selected_arc else C_SECONDARY
+            color = C_PRIMARY_CONTAINER if arc == self.controller.toc_selected_arc else C_SURFACE_CONTAINER
             def choose(_, arc=arc):
                 self.controller._step_toc_arc(arc - self.controller.toc_selected_arc)
                 self.dismiss_actions()
-            content.add_widget(_button(text, choose, color))
+            content.add_widget(_button(text, choose, color, radius_val=dp(18)))
         self._show_panel('Arc seç', content)
 
     def show_operations(self):
@@ -445,14 +578,19 @@ class TOCView(ControllerScreen):
         arc, source_id = context or (self.controller.toc_selected_arc, self.controller.toc_selected_source)
         source = 'WCT' if source_id == 'wct' else 'Syosetu'
         content.add_widget(FlowLabel(text=f'{source} · Arc {arc} · Bölüm {key}',
-                                     font_size='12sp', color=C_MUTED))
+                                     font_size='12sp', color=C_ACCENT))
         content.add_widget(FlowLabel(text=title, font_size='16sp', bold=True))
         content.add_widget(FlowLabel(text=original, font_size='12sp', color=C_MUTED))
         def perform(_):
             self.dismiss_actions()
             if callback is not None:
                 callback(key, done)
-        content.add_widget(_button('Oku' if done else 'Çeviri İçin Seç', perform, C_SUCCESS if done else C_PRIMARY))
+        content.add_widget(_button(
+            'Oku' if done else 'Çeviri İçin Seç',
+            perform,
+            C_PRIMARY,
+            radius_val=dp(22),
+        ))
         self._show_panel('Bölüm işlemleri', content)
 
     def ensure_operations_content(self):
@@ -460,8 +598,8 @@ class TOCView(ControllerScreen):
 
     def _build_operations(self):
         operations = _stack()
-        self.btn_toc_fetch = _button('Listeyi Çek / Güncelle', self.controller._on_fetch_toc_pressed, C_PRIMARY)
-        self.btn_toc_translate = _button('Başlıkları Türkçeye Çevir (API)', self.controller._on_translate_toc_titles_pressed, C_SECONDARY)
+        self.btn_toc_fetch = _button('Listeyi Çek / Güncelle', self.controller._on_fetch_toc_pressed, C_PRIMARY, radius_val=dp(20))
+        self.btn_toc_translate = _button('Başlıkları Türkçeye Çevir (API)', self.controller._on_translate_toc_titles_pressed, C_SURFACE_CONTAINER, radius_val=dp(20))
         operations.add_widget(FlowLabel(text='Listeyi çekmek ücretsizdir. Başlık çevirisi API kotası kullanır.', font_size='12sp', color=C_MUTED))
         operations.add_widget(self.btn_toc_fetch)
         operations.add_widget(self.btn_toc_translate)
@@ -481,29 +619,32 @@ class LibraryView(ControllerScreen):
         self._built = True
         root = BoxLayout(orientation='vertical', spacing=dp(8))
         heading = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        lib_title = Label(text='Kütüphane', font_size='18sp', bold=True, color=C_TEXT,
+        lib_title = Label(text='Kütüphane', font_size='20sp', bold=True, color=C_TEXT,
                           halign='left', valign='middle', markup=False)
         lib_title.bind(size=lambda w, v: setattr(w, 'text_size', v))
         heading.add_widget(lib_title)
         self.tools_button = ModernButton(text='⋮', font_size='22sp', btn_color=C_CARD,
-                                         size_hint_x=None, width=dp(48), visual_inset=dp(6))
+                                         size_hint_x=None, width=dp(48), radius_val=dp(16), visual_inset=dp(6))
         self.tools_button.bind(on_release=lambda *_: self.show_tools())
         heading.add_widget(self.tools_button)
         root.add_widget(heading)
         self._lib_summary_label = FlowLabel(text='Kütüphaneyi açarak kayıtları yükleyin.',
-                                           font_size='11.5sp', color=C_MUTED)
+                                           font_size='12sp', color=C_MUTED)
         root.add_widget(self.lib_summary_label)
         self.search_input = ModernInput(hint_text='Başlık, Arc, bölüm veya kaynak ara',
                                          clearable=True,
-                                         size_hint_y=None, height=dp(48))
+                                         size_hint_y=None, height=dp(48), radius_val=dp(14))
         self.search_input.ti.bind(text=lambda *_: self.controller.queue_library_filter())
         root.add_widget(self.search_input)
         filters = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
         self.filter_buttons = {}
         for name, title in (('all', 'Tümü'), ('completed', 'Tamam'), ('incomplete', 'Yarım')):
-            button = ModernButton(text=title, font_size='12sp',
-                                  btn_color=C_PRIMARY if name == 'all' else C_SECONDARY,
-                                  radius_val=dp(18), visual_inset=dp(5))
+            button = ModernButton(
+                text=title, font_size='12sp',
+                btn_color=C_PRIMARY_CONTAINER if name == 'all' else C_CARD,
+                border_color=C_TRANSPARENT if name == 'all' else C_HAIRLINE,
+                radius_val=dp(20), visual_inset=dp(5),
+            )
             button.bind(on_press=lambda _, name=name: self.set_filter(name))
             filters.add_widget(button)
             self.filter_buttons[name] = button
@@ -511,15 +652,17 @@ class LibraryView(ControllerScreen):
         self.empty_label = FlowLabel(text='', color=C_MUTED)
         root.add_widget(self.empty_label)
         self._library_rv = style_scrollview(RecycleView(do_scroll_x=False))
-        self.list_layout = RecycleBoxLayout(default_size=(None, dp(32) + sp(64)),
+        self.list_layout = RecycleBoxLayout(
+            default_size=(None, dp(48) + sp(76)),
             default_size_hint=(1, None), size_hint_y=None, orientation='vertical',
-            spacing=dp(6), padding=[0, dp(4), 0, dp(12)])
+            spacing=dp(8), padding=[0, dp(4), 0, dp(12)],
+        )
         self.list_layout.bind(minimum_height=self.list_layout.setter('height'))
         self.library_rv.add_widget(self.list_layout)
         self.library_rv.viewclass = 'LibraryRecycleRow'
         root.add_widget(self.library_rv)
         self._btn_lib_clear_all = ModernButton(text='Tümünü Sil', font_size='13sp',
-            btn_color=C_DANGER, size_hint_y=None, height=dp(52))
+            btn_color=C_DANGER, size_hint_y=None, height=dp(52), radius_val=dp(20))
         self.btn_lib_clear_all.bind(on_press=self.controller.clear_all_checkpoints)
         self._content_root = root
         self._heading = heading
@@ -569,7 +712,8 @@ class LibraryView(ControllerScreen):
     def set_filter(self, name):
         self._filter = name
         for key, button in self.filter_buttons.items():
-            button.btn_color = C_PRIMARY if name == key else C_SECONDARY
+            button.btn_color = C_PRIMARY_CONTAINER if name == key else C_CARD
+            button.border_color = C_TRANSPARENT if name == key else C_HAIRLINE
         self.controller.queue_library_filter()
 
     def apply_filters(self, dt=0, *, reset_scroll=True):
@@ -603,8 +747,16 @@ class LibraryView(ControllerScreen):
 
     def _open_popup(self, text, buttons, *, on_dismiss=None, close_label='Kapat'):
         self.dismiss_actions()
-        popup = ModalView(size_hint=(.92, .85), background='', background_color=(0, 0, 0, 0.65))
-        card = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), radius_val=dp(20))
+        popup = ModalView(
+            size_hint=(.96, .85), pos_hint={'center_x': 0.5, 'y': 0.01},
+            background='', background_color=(0, 0, 0, 0.72),
+        )
+        card = CardBox(
+            orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+            padding=dp(16), spacing=dp(10), radius_val=dp(22),
+        )
+        handle = _sheet_handle()
+        card.add_widget(handle)
         scroll = style_scrollview(ScrollView(do_scroll_x=False))
         body = FlowLabel(text=text, font_size='14sp')
         scroll.add_widget(body)
@@ -614,17 +766,15 @@ class LibraryView(ControllerScreen):
         for button in buttons:
             if button.parent is not None: button.parent.remove_widget(button)
             actions.add_widget(button)
-        cancel = ModernButton(text=close_label, font_size='13sp', btn_color=C_SECONDARY,
-                              size_hint_y=None, height=dp(52))
+        cancel = ModernButton(text=close_label, font_size='13sp', btn_color=C_SURFACE_CONTAINER,
+                              size_hint_y=None, height=dp(52), radius_val=dp(20))
         cancel.bind(on_press=self.dismiss_actions)
         actions.add_widget(cancel)
         card.add_widget(actions)
         popup.add_widget(card)
-        _fit_popup(popup, body, actions)
+        _fit_popup(popup, body, handle, actions)
         def closed(*args):
             if self._popup is popup: self._popup = None
-            # ScrollView's delayed scrollbar fade can otherwise retain a closed
-            # dialog. Cancel only this dialog's trigger and animations.
             cancel_widget_animations(scroll)
             for button in buttons:
                 if button.parent is actions: actions.remove_widget(button)
@@ -634,9 +784,9 @@ class LibraryView(ControllerScreen):
         popup.open(animation=False)
         return popup
 
-    def _choice(self, title, callback, color=C_SECONDARY, disabled=False):
+    def _choice(self, title, callback, color=C_SURFACE_CONTAINER, disabled=False):
         button = ModernButton(text=title, btn_color=color, disabled=disabled,
-                              font_size='13sp', size_hint_y=None, height=dp(52))
+                              font_size='13sp', size_hint_y=None, height=dp(52), radius_val=dp(20))
         def choose(*args):
             popup = self._popup
             if popup is None or button.parent is None: return
@@ -651,8 +801,8 @@ class LibraryView(ControllerScreen):
         text = identity + '\n\n' + (summary.translated_chapter_title or summary.chapter_title or summary.chapter_id)
         buttons = [
             self._choice('Hızlı Oku (Uygulama İçi)', lambda: choose('reader'), C_PRIMARY, not summary.is_complete),
-            self._choice('Oku', lambda: choose('read'), C_SUCCESS, not summary.is_complete),
-            self._choice('EPUB Paylaş', lambda: choose('share'), C_SECONDARY, not summary.is_complete),
+            self._choice('Oku', lambda: choose('read'), C_PRIMARY_CONTAINER, not summary.is_complete),
+            self._choice('EPUB Paylaş', lambda: choose('share'), C_SURFACE_CONTAINER, not summary.is_complete),
             self._choice('Okunmadı Yap' if is_read else 'Okundu İşaretle', lambda: choose('toggle_read')),
             self._choice('Çeviri İçin Seç', lambda: choose('select')),
             self._choice('Kaydı Sil…', lambda: choose('delete'), C_DANGER),
@@ -684,7 +834,7 @@ class LibraryView(ControllerScreen):
             buttons.append(self._choice(
                 f'{src_lbl} · Arc {arc} ({count} bölüm)',
                 lambda s=src, a=arc: on_select(s, a),
-                C_PRIMARY,
+                C_PRIMARY_CONTAINER,
             ))
         self._open_popup(
             "Tek EPUB (Omnibus) oluşturmak istediğiniz Arc'ı seçin.\n"
@@ -706,9 +856,16 @@ class ModelsGlossaryView(ControllerScreen):
 
     def show_tools(self):
         self.dismiss_actions()
-        popup = ModalView(size_hint=(.92, .78), auto_dismiss=True,
-                          background='', background_color=(0, 0, 0, 0.65))
-        card = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), radius_val=dp(20))
+        popup = ModalView(
+            size_hint=(.96, .78), pos_hint={'center_x': 0.5, 'y': 0.01},
+            auto_dismiss=True, background='', background_color=(0, 0, 0, 0.72),
+        )
+        card = CardBox(
+            orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+            padding=dp(16), spacing=dp(10), radius_val=dp(22),
+        )
+        handle = _sheet_handle()
+        card.add_widget(handle)
         title_label = FlowLabel(text='Sözlük yedekleme', font_size='16sp', bold=True)
         card.add_widget(title_label)
         scroll = style_scrollview(ScrollView(do_scroll_x=False))
@@ -726,14 +883,14 @@ class ModelsGlossaryView(ControllerScreen):
             self.dismiss_actions()
             self.controller._on_import_glossary_backup()
 
-        content.add_widget(_button('Özel Terimleri Dışa Aktar (JSON)', do_export, C_PRIMARY))
-        content.add_widget(_button('Yedekten İçe Aktar (Birleştir)', do_import, C_SECONDARY))
+        content.add_widget(_button('Özel Terimleri Dışa Aktar (JSON)', do_export, C_PRIMARY, radius_val=dp(20)))
+        content.add_widget(_button('Yedekten İçe Aktar (Birleştir)', do_import, C_SURFACE_CONTAINER, radius_val=dp(20)))
         scroll.add_widget(content)
         card.add_widget(scroll)
-        close = _button('Kapat', self.dismiss_actions)
+        close = _button('Kapat', self.dismiss_actions, C_SURFACE_CONTAINER, radius_val=dp(20))
         card.add_widget(close)
         popup.add_widget(card)
-        _fit_popup(popup, content, title_label, close)
+        _fit_popup(popup, content, handle, title_label, close)
 
         def closed(*args):
             if self._popup is popup:
@@ -748,14 +905,23 @@ class ModelsGlossaryView(ControllerScreen):
         self._popup = None
         self._filter = 'all'
         root = BoxLayout(orientation='vertical', spacing=dp(6))
-        heading = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        title = Label(text='Sözlük', font_size='18sp', bold=True, color=C_TEXT,
+        heading = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(6))
+        title = Label(text='Sözlük', font_size='20sp', bold=True, color=C_TEXT,
                       halign='left', valign='middle', markup=False)
         title.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        self.btn_quick_add_term = ModernButton(
+            text='+ Ekle', font_size='12sp', btn_color=C_PRIMARY_CONTAINER,
+            size_hint=(None, None), size=(dp(78), dp(48)),
+            radius_val=dp(18), visual_inset=dp(6),
+        )
+        self.btn_quick_add_term.bind(
+            on_release=lambda *_: setattr(self.add_term, 'expanded', not self.add_term.expanded)
+        )
         btn_tools = ModernButton(text='⋮', font_size='22sp', btn_color=C_CARD,
-                                 size_hint_x=None, width=dp(48), visual_inset=dp(6))
+                                 size_hint_x=None, width=dp(48), radius_val=dp(16), visual_inset=dp(6))
         btn_tools.bind(on_release=lambda *_: self.show_tools())
         heading.add_widget(title)
+        heading.add_widget(self.btn_quick_add_term)
         heading.add_widget(btn_tools)
         root.add_widget(heading)
 
@@ -764,6 +930,7 @@ class ModelsGlossaryView(ControllerScreen):
             clearable=True,
             size_hint_y=None,
             height=dp(48),
+            radius_val=dp(14),
             on_text_validate=lambda _: self.controller.refresh_glossary_list(),
         )
         self.gl_search_input.ti.bind(text=self.controller._on_glossary_search_typing)
@@ -775,9 +942,10 @@ class ModelsGlossaryView(ControllerScreen):
             btn = ModernButton(
                 text=label_txt,
                 font_size='12sp',
-                btn_color=C_PRIMARY if name == 'all' else C_SECONDARY,
-                radius_val=dp(16),
-                visual_inset=dp(6),
+                btn_color=C_PRIMARY_CONTAINER if name == 'all' else C_CARD,
+                border_color=C_TRANSPARENT if name == 'all' else C_HAIRLINE,
+                radius_val=dp(18),
+                visual_inset=dp(5),
             )
             btn.bind(on_release=lambda _, n=name: self.set_filter(n))
             filters.add_widget(btn)
@@ -792,7 +960,7 @@ class ModelsGlossaryView(ControllerScreen):
 
         self.gl_rv = style_scrollview(RecycleView(do_scroll_x=False, scroll_type=['content', 'bars']))
         self.gl_layout = RecycleBoxLayout(
-            default_size=(None, dp(60)),
+            default_size=(None, dp(66)),
             default_size_hint=(1, None),
             size_hint_y=None,
             orientation='vertical',
@@ -833,7 +1001,8 @@ class ModelsGlossaryView(ControllerScreen):
     def set_filter(self, name: str):
         self._filter = name
         for key, button in self.gl_filter_buttons.items():
-            button.btn_color = C_PRIMARY if name == key else C_SECONDARY
+            button.btn_color = C_PRIMARY_CONTAINER if name == key else C_CARD
+            button.border_color = C_TRANSPARENT if name == key else C_HAIRLINE
         self.controller.refresh_glossary_list()
 
     def ensure_term_content(self):
@@ -842,11 +1011,11 @@ class ModelsGlossaryView(ControllerScreen):
     def _build_add_term(self):
         add = _stack()
         add.add_widget(FlowLabel(text='Özel terimler çevirilerde öncelikli kullanılır. Mevcut bir terimi düzenlemek için aynı kaynak adı girin.', font_size='12sp', color=C_MUTED))
-        self.gl_src_input = ModernInput(hint_text='Kaynak terim (JP/EN)', clearable=True, size_hint_y=None, height=dp(50))
-        self.gl_tr_input = ModernInput(hint_text='Türkçe karşılığı', clearable=True, size_hint_y=None, height=dp(50))
+        self.gl_src_input = ModernInput(hint_text='Kaynak terim (JP/EN)', clearable=True, size_hint_y=None, height=dp(50), radius_val=dp(14))
+        self.gl_tr_input = ModernInput(hint_text='Türkçe karşılığı', clearable=True, size_hint_y=None, height=dp(50), radius_val=dp(14))
         add.add_widget(self.gl_src_input)
         add.add_widget(self.gl_tr_input)
-        self.btn_gl_save_term = _button('Terimi Kaydet', self.controller._on_add_glossary_term, C_SUCCESS)
+        self.btn_gl_save_term = _button('Terimi Kaydet', self.controller._on_add_glossary_term, C_PRIMARY, radius_val=dp(20))
         add.add_widget(self.btn_gl_save_term)
         return add
 
@@ -864,9 +1033,16 @@ class SettingsView(ControllerScreen):
 
     def show_api_key_help(self):
         self.dismiss_actions()
-        popup = ModalView(size_hint=(.92, .78), auto_dismiss=True,
-                          background='', background_color=(0, 0, 0, 0.65))
-        card = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), radius_val=dp(20))
+        popup = ModalView(
+            size_hint=(.96, .78), pos_hint={'center_x': 0.5, 'y': 0.01},
+            auto_dismiss=True, background='', background_color=(0, 0, 0, 0.72),
+        )
+        card = CardBox(
+            orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+            padding=dp(16), spacing=dp(10), radius_val=dp(22),
+        )
+        handle = _sheet_handle()
+        card.add_widget(handle)
         title_label = FlowLabel(text='Gemini API Anahtarı Nasıl Alınır?', font_size='16sp', bold=True)
         card.add_widget(title_label)
         scroll = style_scrollview(ScrollView(do_scroll_x=False))
@@ -883,10 +1059,10 @@ class SettingsView(ControllerScreen):
         ))
         scroll.add_widget(content)
         card.add_widget(scroll)
-        close = _button('Kapat', self.dismiss_actions)
+        close = _button('Kapat', self.dismiss_actions, C_SURFACE_CONTAINER, radius_val=dp(20))
         card.add_widget(close)
         popup.add_widget(card)
-        _fit_popup(popup, content, title_label, close)
+        _fit_popup(popup, content, handle, title_label, close)
 
         def closed(*args):
             if self._popup is popup:
@@ -901,69 +1077,120 @@ class SettingsView(ControllerScreen):
         self._popup = None
         self._models_built = False
         root = _stack()
+        root.spacing = dp(12)
         root.padding = [0, dp(4), 0, dp(24)]
 
-        api = _stack(card=True)
+        def section_card():
+            box = CardBox(
+                orientation='vertical', bg_color=C_CARD, border_color=C_TRANSPARENT,
+                radius_val=dp(20), padding=[dp(16), dp(14)], spacing=dp(10), size_hint_y=None,
+            )
+            box.bind(minimum_height=box.setter('height'))
+            return box
+
+        # Section 1: Bağlantı ve API Anahtarları
+        api = section_card()
         api_head = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        api_title = Label(text='Bağlantı ve anahtarlar', font_size='15sp', bold=True, color=C_TEXT,
+        api_title = Label(text='Bağlantı ve API Anahtarları', font_size='15sp', bold=True, color=C_TEXT,
                           halign='left', valign='middle', markup=False)
         api_title.bind(size=lambda w, v: setattr(w, 'text_size', v))
-        btn_help = ModernButton(text='Nasıl alınır?', font_size='11.5sp', btn_color=C_SECONDARY,
-                                size_hint_x=None, width=dp(106), radius_val=dp(12), visual_inset=dp(6))
+        btn_help = ModernButton(
+            text='Nasıl alınır?', font_size='11.5sp', btn_color=C_SECONDARY_CONTAINER,
+            size_hint=(None, None), size=(dp(108), dp(48)), radius_val=dp(18), visual_inset=dp(6),
+        )
         btn_help.bind(on_release=lambda *_: self.show_api_key_help())
         api_head.add_widget(api_title)
         api_head.add_widget(btn_help)
         api.add_widget(api_head)
         api.add_widget(FlowLabel(text='Gemini API anahtarlarını tek tek ekleyin; kayıtlı anahtarlar aşağıda listelenir.', font_size='12sp', color=C_MUTED))
-        self.api_key_input = ModernInput(password=True, hint_text='Yeni API anahtarı', clearable=True, size_hint_y=None, height=dp(50))
+        self.api_key_input = ModernInput(password=True, hint_text='Yeni API anahtarı', clearable=True, size_hint_y=None, height=dp(50), radius_val=dp(14))
         api.add_widget(self.api_key_input)
-        self.btn_toggle_pw = _button('Anahtarı Göster', self.controller._toggle_api_visibility)
-        self.btn_save_key = _button('Anahtar Ekle', self.controller._save_api_key_from_ui, C_PRIMARY)
+        self.btn_toggle_pw = _button('Anahtarı Göster', self.controller._toggle_api_visibility, C_SURFACE_CONTAINER, radius_val=dp(20))
+        self.btn_save_key = _button('Anahtar Ekle', self.controller._save_api_key_from_ui, C_PRIMARY, radius_val=dp(20))
         api.add_widget(_row(self.btn_toggle_pw, self.btn_save_key))
         self.api_keys_list_box = _stack()
         api.add_widget(self.api_keys_list_box)
         root.add_widget(api)
 
-        self.models_disclosure = Disclosure('Model sıralaması', self._build_models)
+        # Section 2: Model Sıralaması
+        self.models_disclosure = Disclosure('Model Sıralaması', self._build_models, bg_color=C_CARD, radius_val=dp(20))
         self.models_disclosure.bind(expanded=lambda inst, val: self.controller.refresh_models_list() if val else None)
         root.add_widget(self.models_disclosure)
 
-        speed = _stack(card=True)
-        speed.add_widget(FlowLabel(text='Çeviri hızı', font_size='15sp', bold=True))
-        speed.add_widget(FlowLabel(text='Dakikadaki istek sınırı (ücretsiz anahtarlar için 10–14 RPM önerilir).', font_size='12sp', color=C_MUTED))
-        minus = _button('−', lambda _: self.controller._step_rpm(-2), size_hint_x=None, width=dp(52))
-        plus = _button('+', lambda _: self.controller._step_rpm(2), size_hint_x=None, width=dp(52))
-        self.rpm_val_label = Label(text='12 RPM', font_size='15sp', bold=True, color=C_TEXT)
-        speed.add_widget(_row(minus, self.rpm_val_label, plus))
+        # Section 3: Çeviri Hızı (compact inline stepper)
+        speed = section_card()
+        speed_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(56), spacing=dp(10))
+        speed_text = BoxLayout(orientation='vertical', spacing=dp(2))
+        speed_title = Label(text='Çeviri Hızı', font_size='15sp', bold=True, color=C_TEXT,
+                            halign='left', valign='bottom', markup=False)
+        speed_title.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        speed_sub = Label(text='10–14 RPM önerilir', font_size='11.5sp', color=C_MUTED,
+                          halign='left', valign='top', markup=False, shorten=True, shorten_from='right')
+        speed_sub.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        speed_text.add_widget(speed_title)
+        speed_text.add_widget(speed_sub)
+        speed_capsule = CardBox(
+            orientation='horizontal', bg_color=C_SURFACE_CONTAINER, border_color=C_HAIRLINE,
+            radius_val=dp(26), padding=dp(2), spacing=dp(2),
+            size_hint=(None, None), size=(dp(168), dp(52)), pos_hint={'center_y': 0.5},
+        )
+        minus = ModernButton(
+            text='−', font_size='17sp', btn_color=C_SURFACE_CONTAINER,
+            size_hint=(None, None), size=(dp(48), dp(48)), radius_val=dp(24),
+        )
+        minus.bind(on_press=lambda _: self.controller._step_rpm(-2))
+        plus = ModernButton(
+            text='+', font_size='17sp', btn_color=C_SURFACE_CONTAINER,
+            size_hint=(None, None), size=(dp(48), dp(48)), radius_val=dp(24),
+        )
+        plus.bind(on_press=lambda _: self.controller._step_rpm(2))
+        self.rpm_val_label = Label(
+            text='12 RPM', font_size='13.5sp', bold=True, color=C_TEXT,
+            halign='center', valign='middle', markup=False,
+        )
+        self.rpm_val_label.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        speed_capsule.add_widget(minus)
+        speed_capsule.add_widget(self.rpm_val_label)
+        speed_capsule.add_widget(plus)
+        speed_row.add_widget(speed_text)
+        speed_row.add_widget(speed_capsule)
+        speed.add_widget(speed_row)
         root.add_widget(speed)
 
-        follow = _stack(card=True)
-        follow.add_widget(FlowLabel(text='Takip ve arka plan', font_size='15sp', bold=True))
+        # Section 4: Takip ve Arka Plan
+        follow = section_card()
+        follow.add_widget(FlowLabel(text='Takip ve Arka Plan', font_size='15sp', bold=True))
         self.bg_status_lbl = FlowLabel(text='Pil kısıtlaması kontrol ediliyor.', font_size='12sp', color=C_MUTED)
         follow.add_widget(self.bg_status_lbl)
-        self.btn_battery = _button('Pil İzni Ver', self.controller._on_request_battery_permission, C_PRIMARY)
+        self.btn_battery = _button('Pil İzni Ver', self.controller._on_request_battery_permission, C_PRIMARY_CONTAINER, radius_val=dp(20))
         self._follow_card = follow
         follow.add_widget(self.btn_battery)
+        follow.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
         follow.add_widget(FlowLabel(text='Yeni bölüm takibi', font_size='13sp', bold=True))
-        self.btn_interval_cycle = _button('Kapalı', self.controller._cycle_update_check_interval, button_class=SelectorButton)
-        self.btn_check_now = _button('Şimdi Kontrol', self.controller._on_check_new_chapters_now, C_PRIMARY)
+        self.btn_interval_cycle = _button(
+            'Kapalı', self.controller._cycle_update_check_interval,
+            C_SURFACE_CONTAINER, button_class=SelectorButton, radius_val=dp(20),
+        )
+        self.btn_check_now = _button('Şimdi Kontrol', self.controller._on_check_new_chapters_now, C_PRIMARY_CONTAINER, radius_val=dp(20))
         follow.add_widget(_row(self.btn_interval_cycle, self.btn_check_now))
         root.add_widget(follow)
 
+        # Section 5: Gelişmiş ve Loglar
         self.log_label = FlowLabel(text='[Sistem] EMT Translator başlatıldı.\n', font_size='12sp')
         self.log_scroll = _top_aligned_log_scroll(self.log_label, dp(220))
         self._detached_widgets = (self.log_scroll,)
-        self.advanced = Disclosure('Gelişmiş işlemler ve loglar', self._build_advanced)
+        self.advanced = Disclosure('Gelişmiş işlemler ve loglar', self._build_advanced, bg_color=C_CARD, radius_val=dp(20))
         root.add_widget(self.advanced)
 
-        about = _stack(card=True)
-        about.add_widget(FlowLabel(text='Uygulama bilgileri', font_size='14sp', bold=True))
+        # Footer About
+        about = section_card()
         from .. import __version__
         self.about_info_lbl = FlowLabel(
-            text=f'EMT Translator v{__version__}\nEPUB kayıt klasörü: Downloads/EMT_Translator',
+            text=f'EMT Translator v{__version__} · Downloads/EMT_Translator',
             font_size='12sp',
             color=C_MUTED,
         )
+        self.about_info_lbl.halign = 'center'
         about.add_widget(self.about_info_lbl)
         root.add_widget(about)
 
@@ -983,11 +1210,11 @@ class SettingsView(ControllerScreen):
         self.models_list_box.bind(minimum_height=self.models_list_box.setter('height'))
         m.add_widget(self.models_list_box)
         edit = _stack()
-        self.new_model_input = ModernInput(hint_text='Model adı (ör. gemini-2.5-flash)', clearable=True, size_hint_y=None, height=dp(50))
+        self.new_model_input = ModernInput(hint_text='Model adı (ör. gemini-2.5-flash)', clearable=True, size_hint_y=None, height=dp(50), radius_val=dp(14))
         edit.add_widget(self.new_model_input)
-        edit.add_widget(_button('Model Ekle', self.controller._on_add_model, C_PRIMARY))
-        edit.add_widget(_button('Varsayılanlara Dön', self.controller._on_reset_default_models))
-        self.model_edit = Disclosure('Model ekle / sıfırla', edit)
+        edit.add_widget(_button('Model Ekle', self.controller._on_add_model, C_PRIMARY, radius_val=dp(20)))
+        edit.add_widget(_button('Varsayılanlara Dön', self.controller._on_reset_default_models, C_SURFACE_CONTAINER, radius_val=dp(20)))
+        self.model_edit = Disclosure('Model ekle / sıfırla', edit, bg_color=C_SURFACE_CONTAINER, radius_val=dp(14))
         m.add_widget(self.model_edit)
         return m
 
@@ -997,19 +1224,19 @@ class SettingsView(ControllerScreen):
     def _build_advanced(self):
         advanced = _stack()
         advanced.add_widget(FlowLabel(text='API ve tanılama', font_size='15sp', bold=True))
-        advanced.add_widget(_button('Kayıtlı API Engellerini Yeniden Dene', self.controller._reenable_api_from_ui))
+        advanced.add_widget(_button('Kayıtlı API Engellerini Yeniden Dene', self.controller._reenable_api_from_ui, C_SURFACE_CONTAINER, radius_val=dp(20)))
         advanced.add_widget(FlowLabel(text='Günlük tüketim ve bekleme süreleri korunur.', font_size='12sp', color=C_MUTED))
         advanced.add_widget(FlowLabel(text='Sistem logları', font_size='15sp', bold=True))
-        self.btn_copy_log = _button('Kopyala', self.controller._copy_logs_to_clipboard)
-        clear = _button('Temizle', self.controller._clear_logs)
+        self.btn_copy_log = _button('Kopyala', self.controller._copy_logs_to_clipboard, C_SURFACE_CONTAINER, radius_val=dp(18))
+        clear = _button('Temizle', self.controller._clear_logs, C_SURFACE_CONTAINER, radius_val=dp(18))
         advanced.add_widget(_row(self.btn_copy_log, clear))
         advanced.add_widget(self.log_scroll)
         bench_box = _stack()
         bench_box.add_widget(FlowLabel(text='Geliştirici tanılama aracı: geçici klasörde 100–5000 sahte bölümle disk hızı ölçer; API harcamaz.', font_size='11.5sp', color=C_MUTED))
-        self.btn_benchmark = _button('Yerel Hız Testi', self.controller._on_checkpoint_benchmark)
-        self.btn_copy_benchmark = _button('Raporu Kopyala', self.controller._copy_benchmark_report, disabled=True)
+        self.btn_benchmark = _button('Yerel Hız Testi', self.controller._on_checkpoint_benchmark, C_SURFACE_HIGH, radius_val=dp(18))
+        self.btn_copy_benchmark = _button('Raporu Kopyala', self.controller._copy_benchmark_report, C_SURFACE_HIGH, disabled=True, radius_val=dp(18))
         bench_box.add_widget(_row(self.btn_benchmark, self.btn_copy_benchmark))
-        self.benchmark_disclosure = Disclosure('Geliştirici hız testi', bench_box)
+        self.benchmark_disclosure = Disclosure('Geliştirici hız testi', bench_box, bg_color=C_SURFACE_CONTAINER, radius_val=dp(14))
         advanced.add_widget(self.benchmark_disclosure)
         return advanced
 
@@ -1235,25 +1462,31 @@ class IllustrationView(ControllerScreen):
         self._available_volumes = []
 
         root = BoxLayout(orientation='vertical', spacing=dp(6))
-        self.arc_select = _button('Arc 7', lambda _: self.show_arcs(), button_class=SelectorButton)
-        self.arc_select.size_hint_x = .48
-        self.vol_select = _button('Tüm Ciltler', lambda _: self.show_volumes(), button_class=SelectorButton)
-        self.vol_select.size_hint_x = .52
+        self.arc_select = _button(
+            'Arc 7', lambda _: self.show_arcs(), C_PRIMARY_CONTAINER,
+            button_class=SelectorButton, radius_val=dp(20), visual_inset=dp(2),
+        )
+        self.arc_select.size_hint_x = .42
+        self.vol_select = _button(
+            'Tüm Ciltler', lambda _: self.show_volumes(), C_CARD,
+            button_class=SelectorButton, border_color=C_HAIRLINE, radius_val=dp(20), visual_inset=dp(2),
+        )
+        self.vol_select.size_hint_x = .58
         root.add_widget(_row(self.arc_select, self.vol_select))
 
-        self.gallery_subtitle_lbl = FlowLabel(text='', color=C_MUTED, font_size='11sp')
+        self.gallery_subtitle_lbl = FlowLabel(text='', color=C_MUTED, font_size='11.5sp')
         root.add_widget(self.gallery_subtitle_lbl)
 
         heading = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(4))
-        title = Label(text='İllüstrasyonlar', font_size='16sp', bold=True, color=C_TEXT,
+        title = Label(text='İllüstrasyonlar', font_size='17sp', bold=True, color=C_TEXT,
                       halign='left', valign='middle', markup=False)
         title.bind(size=lambda w, v: setattr(w, 'text_size', v))
-        self.total_label = Label(text='0 görsel', font_size='11sp', color=C_MUTED,
-                                 size_hint_x=None, width=dp(70), markup=False)
+        self.total_label = Label(text='0 görsel', font_size='11.5sp', color=C_MUTED,
+                                 size_hint_x=None, width=dp(74), markup=False)
         self.total_label.bind(texture_size=lambda widget, size: setattr(
-            widget, 'width', max(dp(70), size[0] + dp(8))))
+            widget, 'width', max(dp(74), size[0] + dp(8))))
         menu = ModernButton(text='⋮', font_size='22sp', btn_color=C_CARD,
-                            size_hint_x=None, width=dp(48), visual_inset=dp(6))
+                            size_hint_x=None, width=dp(48), radius_val=dp(16), visual_inset=dp(6))
         menu.bind(on_release=lambda *_: self.show_operations())
         heading.add_widget(title)
         heading.add_widget(self.total_label)
@@ -1261,7 +1494,8 @@ class IllustrationView(ControllerScreen):
         root.add_widget(heading)
 
         self._gallery_root = root
-        self._empty_box = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), size_hint_y=None)
+        self._empty_box = CardBox(orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+                                  radius_val=dp(20), padding=dp(16), spacing=dp(10), size_hint_y=None)
         self._empty_box.bind(minimum_height=self._empty_box.setter('height'))
         self._empty_box.add_widget(FlowLabel(
             text='Bu Arc için kayıtlı illüstrasyon listesi yok.',
@@ -1273,17 +1507,18 @@ class IllustrationView(ControllerScreen):
             "Wiki'den Çek",
             self.controller._on_fetch_illustrations_pressed,
             C_PRIMARY,
+            radius_val=dp(22),
         )
         self._empty_box.add_widget(self.btn_gallery_empty_fetch)
 
         self.gallery_rv = style_scrollview(RecycleView(do_scroll_x=False, scroll_type=['content', 'bars']))
         self.gallery_layout = RecycleGridLayout(
             cols=2,
-            default_size=(None, dp(210)),
+            default_size=(None, dp(245)),
             default_size_hint=(1, None),
             size_hint_y=None,
-            spacing=dp(8),
-            padding=[0, dp(4)],
+            spacing=dp(10),
+            padding=[0, dp(4), 0, dp(12)],
         )
         self.gallery_layout.bind(minimum_height=self.gallery_layout.setter('height'))
         self.gallery_rv.add_widget(self.gallery_layout)
@@ -1327,9 +1562,16 @@ class IllustrationView(ControllerScreen):
 
     def _show_panel(self, title, content):
         self.dismiss_actions()
-        popup = ModalView(size_hint=(.92, .78), auto_dismiss=True,
-                          background='', background_color=(0, 0, 0, 0.65))
-        card = CardBox(orientation='vertical', padding=dp(16), spacing=dp(10), radius_val=dp(20))
+        popup = ModalView(
+            size_hint=(.96, .78), pos_hint={'center_x': 0.5, 'y': 0.01},
+            auto_dismiss=True, background='', background_color=(0, 0, 0, 0.72),
+        )
+        card = CardBox(
+            orientation='vertical', bg_color=C_CARD, border_color=C_HAIRLINE,
+            padding=dp(16), spacing=dp(10), radius_val=dp(22),
+        )
+        handle = _sheet_handle()
+        card.add_widget(handle)
         title_label = FlowLabel(text=title, font_size='17sp', bold=True)
         card.add_widget(title_label)
         scroll = style_scrollview(ScrollView(do_scroll_x=False))
@@ -1337,10 +1579,10 @@ class IllustrationView(ControllerScreen):
             content.parent.remove_widget(content)
         scroll.add_widget(content)
         card.add_widget(scroll)
-        close = _button('Kapat', self.dismiss_actions)
+        close = _button('Kapat', self.dismiss_actions, C_SURFACE_CONTAINER, radius_val=dp(20))
         card.add_widget(close)
         popup.add_widget(card)
-        _fit_popup(popup, content, title_label, close)
+        _fit_popup(popup, content, handle, title_label, close)
 
         def closed(*args):
             if self._popup is popup:
@@ -1365,13 +1607,13 @@ class IllustrationView(ControllerScreen):
             else:
                 vol_text = 'Dinamik'
             text = f'Arc {arc} · {vol_text}'
-            color = C_PRIMARY if arc == self.controller.gallery_selected_arc else C_SECONDARY
+            color = C_PRIMARY_CONTAINER if arc == self.controller.gallery_selected_arc else C_SURFACE_CONTAINER
 
             def choose(_, arc=arc):
                 self.dismiss_actions()
                 self.controller._set_gallery_arc(arc)
 
-            content.add_widget(_button(text, choose, color))
+            content.add_widget(_button(text, choose, color, radius_val=dp(18)))
         self._show_panel('Arc seç (LN Ciltleri)', content)
 
     def show_volumes(self):
@@ -1385,7 +1627,8 @@ class IllustrationView(ControllerScreen):
         content.add_widget(_button(
             'Tüm Ciltler',
             choose_all,
-            C_PRIMARY if selected is None else C_SECONDARY,
+            C_PRIMARY_CONTAINER if selected is None else C_SURFACE_CONTAINER,
+            radius_val=dp(18),
         ))
         for vol in self._available_volumes:
             def choose_vol(_, vol=vol):
@@ -1395,7 +1638,8 @@ class IllustrationView(ControllerScreen):
             content.add_widget(_button(
                 f'Light Novel Cilt {vol}',
                 choose_vol,
-                C_PRIMARY if selected == vol else C_SECONDARY,
+                C_PRIMARY_CONTAINER if selected == vol else C_SURFACE_CONTAINER,
+                radius_val=dp(18),
             ))
         self._show_panel('Cilt filtrele', content)
 
@@ -1417,8 +1661,8 @@ class IllustrationView(ControllerScreen):
             self.dismiss_actions()
             self.controller._on_clear_illustration_cache()
 
-        content.add_widget(_button("Wiki'den Yenile", do_refresh, C_PRIMARY))
-        content.add_widget(_button('Görsel Önbelleğini Temizle', do_clear, C_DANGER))
+        content.add_widget(_button("Wiki'den Yenile", do_refresh, C_PRIMARY, radius_val=dp(20)))
+        content.add_widget(_button('Görsel Önbelleğini Temizle', do_clear, C_DANGER, radius_val=dp(20)))
         self._show_panel('Galeri işlemleri', content)
 
     def _format_fullscreen_meta(self, item, image_path: str) -> str:
@@ -1474,20 +1718,21 @@ class IllustrationView(ControllerScreen):
         self._fullscreen_image_path = image_path or ''
 
         popup = ModalView(size_hint=(1.0, 1.0), auto_dismiss=True,
-                          background='', background_color=(0.02, 0.02, 0.03, 0.98))
-        card = CardBox(orientation='vertical', bg_color=(0.04, 0.04, 0.06, 1.0),
-                       border_color=C_TRANSPARENT, padding=[dp(12), dp(14), dp(12), dp(16)],
+                          background='', background_color=(0.02, 0.03, 0.04, 0.99))
+        card = CardBox(orientation='vertical', bg_color=C_BG_DEEP,
+                       border_color=C_TRANSPARENT, padding=[dp(12), dp(12), dp(12), dp(14)],
                        spacing=dp(8), radius_val=0)
 
         header = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
         title_lbl = Label(
             text=f'{item.title}  ({index + 1}/{len(items)})',
-            font_size='14sp', bold=True, color=C_TEXT,
+            font_size='14.5sp', bold=True, color=C_TEXT,
             halign='left', valign='middle', shorten=True, shorten_from='right', markup=False,
         )
         title_lbl.bind(size=lambda w, v: setattr(w, 'text_size', v))
-        close_btn = ModernButton(text='Kapat', size_hint=(None, None), size=(dp(72), dp(48)),
-                                 font_size='12sp', btn_color=C_SECONDARY, visual_inset=dp(4))
+        close_btn = ModernButton(text='×', size_hint=(None, None), size=(dp(48), dp(48)),
+                                 font_size='20sp', btn_color=C_SURFACE_CONTAINER,
+                                 radius_val=dp(24), visual_inset=dp(4))
         close_btn.bind(on_release=self.dismiss_actions)
         header.add_widget(title_lbl)
         header.add_widget(close_btn)
@@ -1514,33 +1759,41 @@ class IllustrationView(ControllerScreen):
         )
         card.add_widget(meta_lbl)
 
-        action_row = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        bottom_bar = CardBox(
+            orientation='horizontal', bg_color=C_CARD, border_color=C_HAIRLINE,
+            radius_val=dp(22), padding=[dp(8), dp(4)], size_hint_y=None, height=dp(56), spacing=dp(6),
+        )
         save_btn = _button('Kaydet', lambda _: (
             self._fullscreen_on_save(self._fullscreen_index)
             if callable(getattr(self, '_fullscreen_on_save', None)) else None
-        ), C_SECONDARY)
+        ), C_SURFACE_CONTAINER, radius_val=dp(18), visual_inset=dp(2))
         share_btn = _button('Paylaş', lambda _: (
             self._fullscreen_on_share(self._fullscreen_index)
             if callable(getattr(self, '_fullscreen_on_share', None)) else None
-        ), C_SECONDARY)
-        action_row.add_widget(save_btn)
-        action_row.add_widget(share_btn)
-        card.add_widget(action_row)
-
-        nav_row = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        prev_btn = _button('‹ Önceki', lambda _: (
+        ), C_SURFACE_CONTAINER, radius_val=dp(18), visual_inset=dp(2))
+        prev_btn = ModernButton(
+            text='‹', font_size='20sp', btn_color=C_SURFACE_CONTAINER,
+            size_hint=(None, None), size=(dp(48), dp(48)), radius_val=dp(18), visual_inset=dp(2),
+        )
+        prev_btn.bind(on_release=lambda *_: (
             self._fullscreen_on_navigate(self._fullscreen_index - 1)
             if callable(getattr(self, '_fullscreen_on_navigate', None)) else None
-        ), C_SECONDARY)
-        next_btn = _button('Sonraki ›', lambda _: (
+        ))
+        next_btn = ModernButton(
+            text='›', font_size='20sp', btn_color=C_PRIMARY_CONTAINER,
+            size_hint=(None, None), size=(dp(48), dp(48)), radius_val=dp(18), visual_inset=dp(2),
+        )
+        next_btn.bind(on_release=lambda *_: (
             self._fullscreen_on_navigate(self._fullscreen_index + 1)
             if callable(getattr(self, '_fullscreen_on_navigate', None)) else None
-        ), C_PRIMARY)
+        ))
         prev_btn.disabled = index <= 0
         next_btn.disabled = index >= len(items) - 1
-        nav_row.add_widget(prev_btn)
-        nav_row.add_widget(next_btn)
-        card.add_widget(nav_row)
+        bottom_bar.add_widget(save_btn)
+        bottom_bar.add_widget(share_btn)
+        bottom_bar.add_widget(prev_btn)
+        bottom_bar.add_widget(next_btn)
+        card.add_widget(bottom_bar)
 
         popup.add_widget(card)
 

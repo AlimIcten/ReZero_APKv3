@@ -152,6 +152,10 @@ class Phase2UXTests(unittest.TestCase):
             row.refresh_view_attrs(layout.gl_rv, 0, first_base)
             self.assertIs(row.btn_edit.parent, row)
             self.assertIsNone(row.btn_del.parent)
+            row._on_edit(row.btn_edit)
+            self.assertTrue(layout.models_screen.add_term.expanded)
+            self.assertEqual(layout.gl_src_input.text, first_base["src_term"])
+            layout.models_screen.add_term.expanded = False
 
             first_base["edit_callback"](first_base["src_term"], first_base["tr_term"])
             self.assertTrue(layout.models_screen.add_term.expanded)

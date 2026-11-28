@@ -52,7 +52,7 @@ def prepare(root, destination, *, p4a_source=None, build_cache=None,
     try:
         app = temporary / 'app'; app.mkdir()
         files = [root / name for name in ('main.py', 'service/main.py', 'glossary.json',
-                                          'icon/app.png', 'fonts/emt_merged.ttf',
+                                          'icon/app.png', 'icon/presplash.png', 'fonts/emt_merged.ttf',
                                           'android_native/p4a_hook.py',
                                           'android_native/org/emt/background/TranslationForegroundService.java',
                                           'android_native/org/emt/background/UpdateCheckJobService.java',

@@ -56,6 +56,66 @@ def configure_manifest(path):
     tree.write(path, encoding='utf-8', xml_declaration=True)
 
 
+def _configure_presplash_resources(root: Path) -> None:
+    """Align pre-splash / Android 12+ splash screen background with #0E1014 and handle PNG presplash."""
+    res_root = root / 'src/main/res'
+    values_dir = res_root / 'values'
+    values_v31_dir = res_root / 'values-v31'
+    values_dir.mkdir(parents=True, exist_ok=True)
+    values_v31_dir.mkdir(parents=True, exist_ok=True)
+
+    colors_root = ET.Element('resources')
+    bg_color = ET.SubElement(colors_root, 'color', name='emt_presplash_bg')
+    bg_color.text = '#0E1014'
+    ET.ElementTree(colors_root).write(
+        values_dir / 'colors.xml', encoding='utf-8', xml_declaration=True
+    )
+
+    cutout_items = [('android:windowNoTitle', 'true')]
+    strings_path = values_dir / 'strings.xml'
+    if strings_path.is_file():
+        strings_tree = ET.parse(strings_path)
+        strings_root = strings_tree.getroot()
+        style = next(
+            (elem for elem in strings_root.findall('./style') if elem.get('name') == 'KivySupportCutout'),
+            None,
+        )
+        if style is not None:
+            existing_names = {item.get('name') for item in style.findall('./item')}
+            if 'android:windowBackground' not in existing_names:
+                bg_item = ET.SubElement(style, 'item', name='android:windowBackground')
+                bg_item.text = '@color/emt_presplash_bg'
+                strings_tree.write(strings_path, encoding='utf-8', xml_declaration=True)
+            cutout_items = [
+                (item.get('name'), item.text or '')
+                for item in style.findall('./item')
+                if item.get('name')
+            ]
+
+    styles_v31_root = ET.Element('resources')
+    style_v31 = ET.SubElement(styles_v31_root, 'style', name='KivySupportCutout')
+    seen_v31 = set()
+    for name, text in cutout_items:
+        item = ET.SubElement(style_v31, 'item', name=name)
+        item.text = text
+        seen_v31.add(name)
+    for name, text in (
+        ('android:windowBackground', '@color/emt_presplash_bg'),
+        ('android:windowSplashScreenBackground', '@color/emt_presplash_bg'),
+    ):
+        if name not in seen_v31:
+            item = ET.SubElement(style_v31, 'item', name=name)
+            item.text = text
+    ET.ElementTree(styles_v31_root).write(
+        values_v31_dir / 'styles.xml', encoding='utf-8', xml_declaration=True
+    )
+
+    jpg_presplash = res_root / 'drawable/presplash.jpg'
+    png_presplash = res_root / 'drawable/presplash.png'
+    if jpg_presplash.is_file() and jpg_presplash.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n':
+        jpg_presplash.replace(png_presplash)
+
+
 def after_apk_build(toolchain):
     root = Path(toolchain._dist.dist_dir)
     # p4a's extracted Python runtime lives in files/app. Backing it up exhausts
@@ -98,5 +158,6 @@ def after_apk_build(toolchain):
         ('emt_data_extraction_rules', modern),
     ):
         ET.ElementTree(rules).write(resources / (name + '.xml'), encoding='utf-8', xml_declaration=True)
+    _configure_presplash_resources(root)
     for relative in ('src/main/AndroidManifest.xml', 'AndroidManifest.xml'):
         configure_manifest(root / relative)
