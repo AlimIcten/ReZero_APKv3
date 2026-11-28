@@ -497,6 +497,145 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
         modal.dismiss()
         self.assertFalse(modal.is_open)
 
+    def test_reader_fast_downward_scroll_never_jumps_upward(self):
+        import time
+        from kivy.base import EventLoop
+        from kivy.clock import Clock
+        from kivy.core.window import Window
+        from kivy.input.motionevent import MotionEvent
+        from src.ui.reader_modal import ChapterReaderModal
+
+        class SimTouch(MotionEvent):
+            def depack(self, args):
+                self.sx, self.sy = args
+                super().depack(args)
+
+        old_size = tuple(Window.size)
+        Window.size = (1080, 2340)
+        modal = None
+        try:
+            state = TranslationState(
+                arc_number=9,
+                chapter_id="arc9_chapter23",
+                chapter_key="23",
+                source_type="wct",
+                translated_chapter_title="Bölüm 23",
+                total_paragraphs=200,
+                current_index=200,
+                translated_paragraphs=[
+                    f"Paragraf {i}: Natsuki Subaru soğuk rüzgarın altında Emilia ve Beatrice ile birlikte ileriye baktı ve uzun bir nefes aldı."
+                    for i in range(200)
+                ],
+                status="completed",
+                title_status="completed",
+                text_status="completed",
+            )
+            modal = ChapterReaderModal(initial_font_size=24)
+            gen = modal.open_loading(header_loc="Arc 9 · Bölüm 23", title="Bölüm 23", subtitle="WCT")
+            modal.open(state, is_read=False, has_next=True, expected_generation=gen)
+            for _ in range(10):
+                time.sleep(0.01)
+                Clock.tick()
+
+            sv = modal._scroll
+            eff = sv.effect_y
+            vp = sv.children[0]
+
+            # (a) Overscroll at bottom with negative bounce velocity must not bounce upward on append.
+            sv.scroll_y = -0.10
+            sv.update_from_scroll()
+            sv._update_effect_y_bounds()
+            eff.overscroll = 500.0
+            eff.velocity = -1500.0
+            modal._maybe_load_more()
+            Clock.tick()
+            self.assertEqual(eff.overscroll, 0.0)
+            self.assertGreaterEqual(eff.velocity, 0.0)
+
+            # (b) New finger drag immediately after _load_next_lazy_batch must not jump back.
+            sv.scroll_y = 0.05
+            sv._update_effect_y_bounds()
+            modal._maybe_load_more()
+            Clock.tick()
+            touch = SimTouch("sim", 91, (540 / Window.width, 200 / Window.height), is_touch=True, type_id="touch")
+            touch.profile = ["pos"]
+            EventLoop.post_dispatch_input("begin", touch)
+            touch.move((540 / Window.width, 800 / Window.height))
+            EventLoop.post_dispatch_input("update", touch)
+            dist_before = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
+            Clock.tick()
+            dist_after = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
+            self.assertGreaterEqual(dist_after - dist_before, -5.0)
+            EventLoop.post_dispatch_input("end", touch)
+
+            # (c) Fast downward kinetic coasting must remain monotonic without jumping upward.
+            eff.velocity = 22000.0
+            eff.trigger_velocity_update()
+            prev = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
+            for _ in range(25):
+                time.sleep(0.017)
+                Clock.tick()
+                dist = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
+                self.assertGreaterEqual(dist - prev, -5.0)
+                prev = dist
+        finally:
+            if modal is not None:
+                modal.dismiss()
+            Window.size = old_size
+
+    def test_reader_append_has_zero_height_drift(self):
+        from kivy.clock import Clock
+        from kivy.core.window import Window
+        from src.ui.reader_modal import ChapterReaderModal
+
+        old_size = tuple(Window.size)
+        Window.size = (1080, 2340)
+        modal = None
+        try:
+            state = TranslationState(
+                arc_number=9,
+                chapter_id="arc9_chapter24",
+                chapter_key="24",
+                source_type="wct",
+                translated_chapter_title="Bölüm 24",
+                total_paragraphs=120,
+                current_index=120,
+                translated_paragraphs=[
+                    f"Paragraf {i}: Natsuki Subaru soğuk rüzgarın altında Emilia ve Beatrice ile birlikte ileriye baktı."
+                    for i in range(120)
+                ],
+                status="completed",
+                title_status="completed",
+                text_status="completed",
+            )
+            modal = ChapterReaderModal(initial_font_size=24)
+            gen = modal.open_loading(header_loc="Arc 9 · Bölüm 24", title="Bölüm 24", subtitle="WCT")
+            modal.open(state, is_read=False, has_next=True, expected_generation=gen)
+            for _ in range(6):
+                Clock.tick()
+            # Cancel scheduled prefetch/idle trickle so we isolate layout stability of the appended chunk.
+            if modal._scroll_load_ev is not None:
+                modal._scroll_load_ev.cancel()
+                modal._scroll_load_ev = None
+            if modal._idle_ev is not None:
+                modal._idle_ev.cancel()
+                modal._idle_ev = None
+            vp = modal._scroll.children[0]
+            count_before = len(modal._body_labels)
+            chunk = modal._pending_blocks[:3]
+            modal._pending_blocks = modal._pending_blocks[3:]
+            modal._append_blocks_preserve_scroll(chunk, preserve_scroll=False, measure_now=True)
+            self.assertEqual(len(modal._body_labels), count_before + 3)
+            h_immediate = vp.height
+            for _ in range(3):
+                Clock.tick()
+                self.assertEqual(len(modal._body_labels), count_before + 3)
+                self.assertEqual(vp.height, h_immediate)
+        finally:
+            if modal is not None:
+                modal.dismiss()
+            Window.size = old_size
+
     def test_ui_preferences_persist_across_restarts_without_writing_on_empty_start(self):
         import json
         import main
