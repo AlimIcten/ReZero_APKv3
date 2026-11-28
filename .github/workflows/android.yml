@@ -1,0 +1,144 @@
+name: Offline checks and Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: Build a debug APK after all offline checks pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      KIVY_NO_ARGS: '1'
+      KIVY_NO_CONSOLELOG: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10.21'
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libegl1 libmtdev1 libxkbcommon0
+      - name: Allow unprivileged user namespaces for isolated tmpfs ENOSPC tests
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - run: python -m pip install -r ci/requirements-test.txt
+      - run: python -m compileall -q main.py src service tests tools
+      - run: xvfb-run -a python tools/run_tests.py --profile-functions --report artifacts/test-report.json
+      - name: Require all UI and process checks
+        run: python -c "import json; r=json.load(open('artifacts/test-report.json')); assert not r['skipped'], r['skipped']"
+      - name: Check package sources
+        run: python tools/prepare_android_build.py --destination .android-build
+      - name: Record host versions
+        if: always()
+        run: |
+          mkdir -p artifacts
+          python --version > artifacts/python-version.txt
+          python -m pip freeze > artifacts/python-packages.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: offline-reports
+          path: |
+            artifacts/test-report.json
+            artifacts/python-version.txt
+            artifacts/python-packages.txt
+            .android-build/build-manifest.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+  offline-py314-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Allow unprivileged user namespaces for isolated tmpfs ENOSPC tests
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - run: python -m pip install certifi
+      - run: python -m compileall -q main.py src service tests tools
+      - run: python tools/run_tests.py --report /tmp/emt-py314-core.json
+
+  apk:
+    needs: offline
+    if: github.event_name == 'workflow_dispatch' && inputs.build_apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10.21'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip build-essential autoconf automake libtool pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev
+          python -m pip install -r ci/requirements-build.txt
+          # The pinned p4a/Python 3.14 build uses Cython 3; Buildozer's legacy
+          # Cython<3 metadata must not silently downgrade that compiler.
+          python -m pip install --no-deps buildozer==1.6.0
+      - name: Prepare isolated sources
+        run: python tools/prepare_android_build.py --destination .android-build
+      - name: Record toolchain
+        run: |
+          mkdir -p artifacts
+          python --version > artifacts/python-version.txt
+          python -m pip freeze > artifacts/python-packages.txt
+          java -version 2> artifacts/java-version.txt
+          cp .android-build/build-manifest.json artifacts/
+      - name: Build debug APK without inherited tokens or API keys
+        run: |
+          python tools/build_android.py --stage .android-build
+      - name: Collect build diagnostics
+        if: always()
+        run: |
+          mkdir -p artifacts
+          for file in .android-build/build.log .android-build/toolchain.json .android-build/apk-verification.json; do
+            if test -f "$file"; then cp "$file" artifacts/; fi
+          done
+      - name: Record APK checksums
+        run: sha256sum .android-build/bin/*.apk > artifacts/apk-sha256.txt
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: emt-debug-apk
+          path: .android-build/bin/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-build-report
+          path: |
+            artifacts/python-version.txt
+            artifacts/python-packages.txt
+            artifacts/java-version.txt
+            artifacts/build-manifest.json
+            artifacts/build.log
+            artifacts/toolchain.json
+            artifacts/apk-verification.json
+            artifacts/apk-sha256.txt
+          if-no-files-found: error

@@ -1,0 +1,64 @@
+# Python / Kivy / Build environments
+.venv/
+.buildenv/
+.buildozer/
+.buildozer_venv/
+.android-*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Build outputs & binaries
+bin/
+*.apk
+*.aab
+build_*.log
+
+# Secrets, keys, and local user configuration
+.env
+.env.*
+config.json
+gemini_api_key.enc
+*.key
+*.keystore
+*.jks
+*.pem
+*.p12
+user_settings.json
+user_models.json
+user_glossary.json
+arc_translations.json
+.settings-transaction.json
+.api-budget.json
+.jobs/
+*.lock
+.*.lock
+
+# Runtime caches, checkpoints, exports, and backups
+checkpoints/
+logs/
+output/
+backups/
+chapter_titles_cache.json
+chapter_titles_cache.json.*
+illustrations_index.json
+illustrations_cache/
+resume_cursor.json
+release_tracker.json
+
+# Agent / local tool state, internal docs, device logs & dumps
+AGENTS.md
+docs/
+artifacts/*
+!artifacts/android-bfu-20261029/
+artifacts/android-bfu-20261029/*
+!artifacts/android-bfu-20261029/host-runner.py
+!artifacts/android-storage-20261029/
+artifacts/android-storage-20261029/*
+!artifacts/android-storage-20261029/host-runner.py
+.agents/
+.aws/
+.codex/
+project_source_code.txt
+project_code_dump*.txt
+audit_export*.txt
