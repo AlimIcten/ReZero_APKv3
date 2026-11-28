@@ -158,6 +158,8 @@ class TranslationView(ControllerScreen):
         self.arc_input.ti.bind(text=lambda *_: (
             self.controller.queue_resume_refresh(),
             self.controller._update_start_button_summary(),
+            self.controller._on_translate_arc_text_changed()
+            if hasattr(self.controller, '_on_translate_arc_text_changed') else None,
         ))
         arc_capsule.add_widget(self.btn_arc_minus)
         arc_capsule.add_widget(self.arc_input)
@@ -495,6 +497,8 @@ class TOCView(ControllerScreen):
         self.btn_toc_filter.btn_color = C_PRIMARY_CONTAINER if name != 'all' else C_CARD
         self.btn_toc_filter.border_color = C_TRANSPARENT if name != 'all' else C_HAIRLINE
         self.controller.queue_toc_filter()
+        if hasattr(self.controller, '_save_ui_pref'):
+            self.controller._save_ui_pref('ui_toc_filter', name)
 
     def update_catalog_summary(self, arc_title, total, untranslated, *, done_count=None):
         self.source_select.text = 'WCT' if self.controller.toc_selected_source == 'wct' else 'Syosetu'
@@ -641,8 +645,8 @@ class LibraryView(ControllerScreen):
         for name, title in (('all', 'Tümü'), ('completed', 'Tamam'), ('incomplete', 'Yarım')):
             button = ModernButton(
                 text=title, font_size='12sp',
-                btn_color=C_PRIMARY_CONTAINER if name == 'all' else C_CARD,
-                border_color=C_TRANSPARENT if name == 'all' else C_HAIRLINE,
+                btn_color=C_PRIMARY_CONTAINER if name == self._filter else C_CARD,
+                border_color=C_TRANSPARENT if name == self._filter else C_HAIRLINE,
                 radius_val=dp(20), visual_inset=dp(5),
             )
             button.bind(on_press=lambda _, name=name: self.set_filter(name))
@@ -711,10 +715,13 @@ class LibraryView(ControllerScreen):
 
     def set_filter(self, name):
         self._filter = name
-        for key, button in self.filter_buttons.items():
-            button.btn_color = C_PRIMARY_CONTAINER if name == key else C_CARD
-            button.border_color = C_TRANSPARENT if name == key else C_HAIRLINE
+        if self._built:
+            for key, button in self.filter_buttons.items():
+                button.btn_color = C_PRIMARY_CONTAINER if name == key else C_CARD
+                button.border_color = C_TRANSPARENT if name == key else C_HAIRLINE
         self.controller.queue_library_filter()
+        if hasattr(self.controller, '_save_ui_pref'):
+            self.controller._save_ui_pref('ui_library_filter', name)
 
     def apply_filters(self, dt=0, *, reset_scroll=True):
         if not self._built:
@@ -1004,6 +1011,8 @@ class ModelsGlossaryView(ControllerScreen):
             button.btn_color = C_PRIMARY_CONTAINER if name == key else C_CARD
             button.border_color = C_TRANSPARENT if name == key else C_HAIRLINE
         self.controller.refresh_glossary_list()
+        if hasattr(self.controller, '_save_ui_pref'):
+            self.controller._save_ui_pref('ui_glossary_filter', name)
 
     def ensure_term_content(self):
         return self.add_term.content
@@ -1817,6 +1826,10 @@ class IllustrationView(ControllerScreen):
         self._fullscreen_prev_btn = prev_btn
         self._fullscreen_next_btn = next_btn
         popup.open(animation=False)
+
+    def set_fullscreen_status(self, message: str):
+        if self._popup is not None and self._fullscreen_meta is not None:
+            self._fullscreen_meta.text = str(message or '')
 
     def update_fullscreen_image(self, index: int, image_path: str, status_text: str = ''):
         if self._popup is None or self._fullscreen_index != index:

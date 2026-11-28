@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Optional, Tuple
@@ -258,7 +259,7 @@ class AndroidBackgroundManager:
                     root_key = "output"
                 if root_key is not None:
                     from urllib.parse import quote
-                    pkg = context.getPackageName()
+                    pkg = self._context.getPackageName()
                     target_uri = Uri.parse(f"content://{pkg}.epubprovider/{root_key}/{quote(file_name)}")
 
             if target_uri is None:
@@ -336,7 +337,77 @@ class AndroidBackgroundManager:
             self.logger.warning(f"Görsel kaydedilemedi ({clean_name}): {exc}")
             return False, f"Görsel kaydedilemedi ({exc})"
 
-    def share_file(self, file_path: str, *, mime_type: str = "application/epub+zip", title: str = "Paylaş") -> tuple:
+    def _stage_share_file(
+        self,
+        cache_dir: Path,
+        path_obj: Path,
+        display_name: str = "",
+        mime_type: str = "",
+    ) -> Path:
+        """Paylaşılacak dosyayı önbellekteki emt-share dizinine güvenli bir adla kopyalar."""
+        allowed_exts = {".epub", ".jpg", ".jpeg", ".png"}
+        mime_ext_map = {
+            "application/epub+zip": ".epub",
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+        }
+        src_ext = path_obj.suffix.lower()
+        target_ext = src_ext if src_ext in allowed_exts else mime_ext_map.get(mime_type, ".epub")
+
+        raw_name = (display_name or path_obj.name).strip()
+        clean_name = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name)
+        clean_name = re.sub(r"\.{2,}", ".", clean_name).strip("._") or "share"
+        ext = Path(clean_name).suffix.lower()
+        expected_exts = {".jpg", ".jpeg"} if target_ext in {".jpg", ".jpeg"} else {target_ext}
+        if ext not in allowed_exts or ext not in expected_exts:
+            stem = Path(clean_name).stem if ext else clean_name
+            stem = re.sub(r"\.{2,}", ".", stem).strip("._") or "share"
+            clean_name = f"{stem}{target_ext}"
+
+        share_dir = Path(cache_dir) / "emt-share"
+        share_dir.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        existing = []
+        for entry in share_dir.iterdir():
+            if entry.is_file() and not entry.name.startswith("."):
+                try:
+                    st = entry.stat()
+                    if now - st.st_mtime > 3600:
+                        entry.unlink()
+                    else:
+                        existing.append((st.st_mtime, entry))
+                except OSError:
+                    pass
+        if len(existing) > 8:
+            existing.sort(key=lambda item: item[0], reverse=True)
+            for _mtime, old_entry in existing[8:]:
+                if old_entry.name != clean_name:
+                    try:
+                        old_entry.unlink()
+                    except OSError:
+                        pass
+
+        target = share_dir / clean_name
+        tmp = share_dir / f".{os.getpid()}.{threading.get_ident()}.{clean_name}.tmp"
+        try:
+            shutil.copyfile(path_obj, tmp)
+            os.replace(tmp, target)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+        return target
+
+    def share_file(
+        self,
+        file_path: str,
+        *,
+        mime_type: str = "application/epub+zip",
+        title: str = "Paylaş",
+        display_name: str = "",
+    ) -> tuple:
         """EPUB veya görseli Android ACTION_SEND paylaşım penceresiyle paylaşır."""
         path_obj = Path(file_path)
         if not path_obj.exists():
@@ -346,86 +417,67 @@ class AndroidBackgroundManager:
         if not self._init_android_handles():
             return False, "Android bağlamı hazır değil."
         try:
-            from jnius import autoclass
+            from urllib.parse import quote
+            from jnius import autoclass, cast
+
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
             Intent = autoclass("android.content.Intent")
-            Build = autoclass("android.os.Build$VERSION")
             Uri = autoclass("android.net.Uri")
+            ClipData = autoclass("android.content.ClipData")
             JavaString = autoclass("java.lang.String")
-            context = PythonActivity.mActivity
-            resolver = context.getContentResolver()
-            target_uri = None
-            file_name = path_obj.name
 
-            if mime_type == "application/epub+zip":
-                if int(Build.SDK_INT) >= 29:
-                    MediaStoreDownloads = autoclass("android.provider.MediaStore$Downloads")
-                    MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
-                    ContentUris = autoclass("android.content.ContentUris")
-                    collection = MediaStoreDownloads.EXTERNAL_CONTENT_URI
-                    cursor = resolver.query(
-                        collection,
-                        [MediaColumns._ID],
-                        JavaString(f"{MediaColumns.DISPLAY_NAME} = ?"),
-                        [JavaString(file_name)],
-                        None,
-                    )
-                    if cursor is not None:
-                        try:
-                            if cursor.moveToFirst():
-                                target_uri = ContentUris.withAppendedId(collection, cursor.getLong(0))
-                        finally:
-                            cursor.close()
-                    if target_uri is None:
-                        from .pipeline import _export_epub_to_android
-                        _export_epub_to_android(str(path_obj))
-                        cursor = resolver.query(
-                            collection,
-                            [MediaColumns._ID],
-                            JavaString(f"{MediaColumns.DISPLAY_NAME} = ?"),
-                            [JavaString(file_name)],
-                            None,
-                        )
-                        if cursor is not None:
-                            try:
-                                if cursor.moveToFirst():
-                                    target_uri = ContentUris.withAppendedId(collection, cursor.getLong(0))
-                            finally:
-                                cursor.close()
-                else:
-                    from urllib.parse import quote
-                    pkg = context.getPackageName()
-                    target_uri = Uri.parse(f"content://{pkg}.epubprovider/output/{quote(file_name)}")
-            elif int(Build.SDK_INT) >= 29:
-                MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
-                ContentValues = autoclass("android.content.ContentValues")
-                MediaStoreImages = autoclass("android.provider.MediaStore$Images$Media")
-                Environment = autoclass("android.os.Environment")
-                values = ContentValues()
-                values.put(MediaColumns.DISPLAY_NAME, JavaString(file_name))
-                values.put(MediaColumns.MIME_TYPE, JavaString(mime_type))
-                values.put(MediaColumns.RELATIVE_PATH, JavaString(Environment.DIRECTORY_PICTURES + "/EMT_Translator"))
-                uri = resolver.insert(MediaStoreImages.EXTERNAL_CONTENT_URI, values)
-                if uri is not None:
-                    stream = resolver.openOutputStream(uri)
-                    try:
-                        stream.write(path_obj.read_bytes())
-                        stream.flush()
-                    finally:
-                        stream.close()
-                    target_uri = uri
+            activity = getattr(PythonActivity, "mActivity", None)
+            ctx = activity or self._context
+            pkg = ctx.getPackageName()
+            files_dir = Path(ctx.getFilesDir().getAbsolutePath())
+            output_dir = files_dir / "emt-data" / "output"
+            try:
+                in_private_output = path_obj.resolve().parent == output_dir.resolve()
+            except OSError:
+                in_private_output = False
+
+            if (
+                mime_type == "application/epub+zip"
+                and (not display_name or display_name == path_obj.name)
+                and path_obj.suffix.lower() == ".epub"
+                and ".." not in path_obj.name
+                and in_private_output
+            ):
+                label_name = path_obj.name
+                target_uri = Uri.parse(f"content://{pkg}.epubprovider/output/{quote(label_name)}")
+            else:
+                cache_dir = Path(ctx.getCacheDir().getAbsolutePath())
+                staged = self._stage_share_file(
+                    cache_dir,
+                    path_obj,
+                    display_name=display_name,
+                    mime_type=mime_type,
+                )
+                label_name = staged.name
+                target_uri = Uri.parse(f"content://{pkg}.epubprovider/share/{quote(label_name)}")
 
             if target_uri is None:
-                return False, f"Paylaşım URI'si oluşturulamadı: {file_name}"
+                return False, f"Paylaşım URI'si oluşturulamadı: {path_obj.name}"
 
+            grant_flag = getattr(Intent, "FLAG_GRANT_READ_URI_PERMISSION", 1)
             send_intent = Intent(Intent.ACTION_SEND)
             send_intent.setType(JavaString(mime_type))
-            send_intent.putExtra(Intent.EXTRA_STREAM, target_uri)
-            send_intent.addFlags(1 | 268435456)
-            chooser = Intent.createChooser(send_intent, JavaString(title))
-            chooser.addFlags(268435456)
-            context.startActivity(chooser)
-            return True, f"Paylaşım açılıyor: {file_name}"
+            send_intent.putExtra(Intent.EXTRA_STREAM, cast("android.os.Parcelable", target_uri))
+            send_intent.setClipData(
+                ClipData.newRawUri(cast("java.lang.CharSequence", JavaString(label_name)), target_uri)
+            )
+            send_intent.addFlags(grant_flag)
+            chooser = Intent.createChooser(
+                send_intent,
+                cast("java.lang.CharSequence", JavaString(title)),
+            )
+            chooser.addFlags(grant_flag)
+            if activity is not None:
+                activity.startActivity(chooser)
+            else:
+                chooser.addFlags(getattr(Intent, "FLAG_ACTIVITY_NEW_TASK", 268435456))
+                ctx.startActivity(chooser)
+            return True, f"Paylaşım açılıyor: {label_name}"
         except Exception as exc:
             self.logger.warning(f"Dosya paylaşılamadı ({path_obj.name}): {exc}")
             return False, f"Paylaşılamadı ({exc})"

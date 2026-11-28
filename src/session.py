@@ -73,6 +73,10 @@ class AppSession:
         self._check_open()
         return self.store.save_user_setting(key, value)
 
+    def save_user_settings(self, changes):
+        self._check_open()
+        return self.store.save_user_settings(changes)
+
     def save_user_rpm(self, value):
         self._check_open()
         return self.store.save_user_rpm(value)

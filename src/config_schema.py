@@ -86,6 +86,21 @@ def normalize_budget_fields(value, name, *, per_key=False):
     return data
 
 
+def _choice_value(allowed):
+    def _validate(value, name):
+        cleaned = text_value(value, name).lower()
+        if cleaned not in allowed:
+            raise ConfigValidationError(f"{name}: geçersiz seçenek")
+        return cleaned
+    return _validate
+
+
+def _optional_positive_int(value, name):
+    if value is None:
+        return None
+    return integer_value(value, name, minimum=1)
+
+
 def normalize_settings(value):
     data = object_value(value, 'user_settings')
     validators = {
@@ -95,6 +110,16 @@ def normalize_settings(value):
         'last_active_arc': integer_value,
         'last_update_check_ts': integer_value,
         'battery_popup_dismissed': boolean_value,
+        'ui_selected_source': _choice_value({'wct', 'syosetu'}),
+        'ui_translate_arc': lambda value, name: integer_value(value, name, minimum=1),
+        'ui_toc_source': _choice_value({'wct', 'syosetu'}),
+        'ui_toc_arc': lambda value, name: integer_value(value, name, minimum=1),
+        'ui_toc_filter': _choice_value({'all', 'done', 'pending'}),
+        'ui_gallery_arc': lambda value, name: integer_value(value, name, minimum=1),
+        'ui_gallery_volume': _optional_positive_int,
+        'ui_library_filter': _choice_value({'all', 'completed', 'incomplete'}),
+        'ui_glossary_filter': _choice_value({'all', 'custom', 'base'}),
+        'ui_reader_font_size': lambda value, name: integer_value(value, name, minimum=12, maximum=24),
     }
     for key, validate in validators.items():
         if key in data:

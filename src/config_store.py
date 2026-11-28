@@ -84,6 +84,18 @@ class ConfigStore:
         except Exception:
             return False
 
+    def save_user_settings(self, changes):
+        """Atomically persist multiple user settings together."""
+        try:
+            if not isinstance(changes, dict) or not changes:
+                return False
+            if not all(isinstance(k, str) and k for k in changes):
+                return False
+            self._save_settings(dict(changes))
+            return True
+        except Exception:
+            return False
+
     def save_user_rpm(self, rpm):
         try:
             rpm = max(1, min(120, integer_value(rpm, 'rpm', minimum=None)))

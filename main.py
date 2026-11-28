@@ -71,7 +71,7 @@ from src.ui.widgets import (
     C_BG, C_CARD, C_CARD_BORDER, C_HAIRLINE, C_INPUT_BG, C_PRIMARY, C_PRIMARY_CONTAINER,
     C_SECONDARY, C_SECONDARY_CONTAINER, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
     C_SUCCESS, C_WARNING, C_DANGER, C_SUCCESS_TEXT, C_WARNING_TEXT, C_DANGER_TEXT,
-    C_TEXT, C_MUTED, CATEGORY_TR_MAP,
+    C_TEXT, C_MUTED, C_TRANSPARENT, CATEGORY_TR_MAP,
     _sanitize_ui_text, _format_simple_log, _init_cjk_font_safe,
 )
 from src.toc_manager import get_toc_manager
@@ -241,6 +241,10 @@ class EMTAppLayout(BoxLayout):
         self._next_suggested_ch: str = "1"
         self._battery_popup: Optional[ModalView] = None
         self._last_main_tab: str = "translate"
+        self._restoring_ui_prefs: bool = False
+        self._has_saved_selected_source: bool = False
+        self._has_saved_translate_arc: bool = False
+        self._pending_ui_prefs: Dict[str, object] = {}
 
         # 1. Üst Başlık ve Navigasyon Sekmeleri
         self._build_header_and_tabs()
@@ -327,9 +331,159 @@ class EMTAppLayout(BoxLayout):
             on_open_external=self._open_completed_epub,
             on_toggle_read=self._toggle_state_read_marker,
             on_next_chapter=self._open_next_completed_chapter,
+            on_font_size_changed=lambda size: self._save_ui_pref("ui_reader_font_size", int(size)),
         )
+        self._restore_ui_preferences()
         self._update_start_button_summary()
         self._ui_jobs.schedule(self._deferred_init, 0.15)
+
+    def _write_ui_prefs(self, changes: Dict[str, object]):
+        if not changes:
+            return
+        try:
+            save_many = getattr(self.services, "save_user_settings", None)
+            if callable(save_many):
+                save_many(dict(changes))
+            else:
+                for key, val in changes.items():
+                    self.services.save_user_setting(key, val)
+        except Exception as exc:
+            try:
+                self.services.get_logger().debug(f"UI tercihi kaydedilemedi: {type(exc).__name__}")
+            except Exception:
+                pass
+
+    def _save_ui_prefs(self, changes: Dict[str, object]):
+        if getattr(self, "_restoring_ui_prefs", False) or not self._ui_alive or not changes:
+            return
+        self._write_ui_prefs(changes)
+
+    def _save_ui_pref(self, key: str, value):
+        self._save_ui_prefs({key: value})
+
+    def _on_translate_arc_text_changed(self):
+        if getattr(self, "_restoring_ui_prefs", False) or not self._ui_alive:
+            return
+        raw = self.arc_input.text.strip()
+        if not raw:
+            return
+        try:
+            val = int(raw)
+        except ValueError:
+            return
+        if val < 1:
+            return
+        self._has_saved_translate_arc = True
+        self._pending_ui_prefs["ui_translate_arc"] = val
+        self._ui_jobs.schedule_latest("save-ui-prefs", lambda dt: self._flush_pending_ui_prefs(), 0.35)
+
+    def _flush_pending_ui_prefs(self):
+        pending = dict(getattr(self, "_pending_ui_prefs", None) or {})
+        if hasattr(self, "_pending_ui_prefs"):
+            self._pending_ui_prefs.clear()
+        if not pending or getattr(self, "_restoring_ui_prefs", False):
+            return
+        self._write_ui_prefs(pending)
+
+    def _restore_ui_preferences(self):
+        try:
+            settings = self.services.load_user_settings()
+        except Exception:
+            return
+        if not isinstance(settings, dict) or not settings:
+            return
+        self._restoring_ui_prefs = True
+        try:
+            src = str(settings.get("ui_selected_source") or "").strip().lower()
+            if src in ("wct", "syosetu"):
+                self.selected_source = src
+                self._has_saved_selected_source = True
+                self.btn_src_wct.btn_color = C_PRIMARY_CONTAINER if src == "wct" else C_SURFACE_CONTAINER
+                self.btn_src_syo.btn_color = C_PRIMARY_CONTAINER if src == "syosetu" else C_SURFACE_CONTAINER
+
+            if "ui_translate_arc" in settings:
+                try:
+                    arc_val = int(settings["ui_translate_arc"])
+                    if arc_val >= 1:
+                        self.arc_input.text = str(arc_val)
+                        self._has_saved_translate_arc = True
+                except (TypeError, ValueError):
+                    pass
+
+            toc_src = str(settings.get("ui_toc_source") or "").strip().lower()
+            if toc_src in ("wct", "syosetu"):
+                self.toc_selected_source = toc_src
+                self.toc_screen.source_select.text = "WCT" if toc_src == "wct" else "Syosetu"
+                self.btn_toc_wct.btn_color = C_PRIMARY if toc_src == "wct" else C_SURFACE_CONTAINER
+                self.btn_toc_syo.btn_color = C_PRIMARY if toc_src == "syosetu" else C_SURFACE_CONTAINER
+
+            if "ui_toc_arc" in settings:
+                try:
+                    toc_arc = int(settings["ui_toc_arc"])
+                    if toc_arc >= 1:
+                        self.toc_selected_arc = toc_arc
+                        self.toc_arc_lbl.text = f"Arc {toc_arc}"
+                except (TypeError, ValueError):
+                    pass
+
+            toc_filter = str(settings.get("ui_toc_filter") or "").strip().lower()
+            if toc_filter in ("all", "done", "pending"):
+                labels = {"all": "Tümü", "done": "Çevrildi", "pending": "Bekliyor"}
+                self.toc_screen._filter = toc_filter
+                self.toc_screen.btn_toc_filter.text = labels[toc_filter]
+                self.toc_screen.btn_toc_filter.btn_color = (
+                    C_PRIMARY_CONTAINER if toc_filter != "all" else C_CARD
+                )
+                self.toc_screen.btn_toc_filter.border_color = (
+                    C_TRANSPARENT if toc_filter != "all" else C_HAIRLINE
+                )
+
+            if "ui_gallery_arc" in settings:
+                try:
+                    g_arc = int(settings["ui_gallery_arc"])
+                    if g_arc >= 1:
+                        self.gallery_selected_arc = g_arc
+                        self.gallery_screen.arc_select.text = f"Arc {g_arc}"
+                except (TypeError, ValueError):
+                    pass
+
+            if "ui_gallery_volume" in settings:
+                raw_vol = settings["ui_gallery_volume"]
+                if raw_vol is None:
+                    self.gallery_selected_volume = None
+                    self.gallery_screen.vol_select.text = "Tüm Ciltler"
+                else:
+                    try:
+                        g_vol = int(raw_vol)
+                        if g_vol >= 1:
+                            self.gallery_selected_volume = g_vol
+                            self.gallery_screen.vol_select.text = f"Cilt {g_vol}"
+                    except (TypeError, ValueError):
+                        pass
+
+            lib_filter = str(settings.get("ui_library_filter") or "").strip().lower()
+            if lib_filter in ("all", "completed", "incomplete"):
+                self.library_screen._filter = lib_filter
+                if getattr(self.library_screen, "_built", False):
+                    for key, button in self.library_screen.filter_buttons.items():
+                        button.btn_color = C_PRIMARY_CONTAINER if lib_filter == key else C_CARD
+                        button.border_color = C_TRANSPARENT if lib_filter == key else C_HAIRLINE
+
+            gl_filter = str(settings.get("ui_glossary_filter") or "").strip().lower()
+            if gl_filter in ("all", "custom", "base"):
+                self.models_screen._filter = gl_filter
+                for key, button in self.models_screen.gl_filter_buttons.items():
+                    button.btn_color = C_PRIMARY_CONTAINER if gl_filter == key else C_CARD
+                    button.border_color = C_TRANSPARENT if gl_filter == key else C_HAIRLINE
+
+            if "ui_reader_font_size" in settings:
+                try:
+                    fs = int(settings["ui_reader_font_size"])
+                    self._reader_modal._font_size = max(12, min(24, fs))
+                except (TypeError, ValueError):
+                    pass
+        finally:
+            self._restoring_ui_prefs = False
 
     def _deferred_init(self, dt):
         self._prefill_api_key()
@@ -566,10 +720,12 @@ class EMTAppLayout(BoxLayout):
             target = max(1, target)
         self.gallery_selected_arc = target
         self.gallery_selected_volume = None
+        self._save_ui_prefs({"ui_gallery_arc": target, "ui_gallery_volume": None})
         self.refresh_gallery_from_cache()
 
     def _set_gallery_volume(self, volume: Optional[int]):
         self.gallery_selected_volume = int(volume) if volume is not None else None
+        self._save_ui_pref("ui_gallery_volume", self.gallery_selected_volume)
         self.refresh_gallery_from_cache()
 
     def _format_arc_volumes_subtitle(self, arc: int, volumes: List[int]) -> str:
@@ -835,22 +991,31 @@ class EMTAppLayout(BoxLayout):
     def _on_save_gallery_item(self, index: int):
         item, path = self._resolve_gallery_item_path(index)
         if item is None or path is None:
-            self.update_status("Görsel henüz yüklenmedi.", transient=True)
+            msg = "Görsel henüz yüklenmedi."
+            self.gallery_screen.set_fullscreen_status(msg)
+            self.update_status(msg, transient=True)
             return
         ok, msg = self.services.get_background_manager().save_image_to_downloads(str(path), item.filename)
         self.append_log(f"[Galeri]: {msg}")
+        self.gallery_screen.set_fullscreen_status(msg)
         self.update_status(msg, transient=True)
 
     def _on_share_gallery_item(self, index: int):
         item, path = self._resolve_gallery_item_path(index)
         if item is None or path is None:
-            self.update_status("Görsel henüz yüklenmedi.", transient=True)
+            msg = "Görsel henüz yüklenmedi."
+            self.gallery_screen.set_fullscreen_status(msg)
+            self.update_status(msg, transient=True)
             return
         mime = "image/jpeg" if str(path).lower().endswith((".jpg", ".jpeg")) else "image/png"
         ok, msg = self.services.get_background_manager().share_file(
-            str(path), mime_type=mime, title=f"Paylaş: {item.title}"
+            str(path),
+            mime_type=mime,
+            title=f"Paylaş: {item.title}",
+            display_name=item.filename,
         )
         self.append_log(f"[Galeri]: {msg}")
+        self.gallery_screen.set_fullscreen_status(msg)
         self.update_status(msg, transient=True)
 
     def _on_clear_illustration_cache(self):
@@ -863,8 +1028,9 @@ class EMTAppLayout(BoxLayout):
     def _set_toc_source(self, source: str):
         self.toc_screen.dismiss_actions()
         self.toc_selected_source = source
-        self.btn_toc_wct.btn_color = C_PRIMARY if source == "wct" else C_SECONDARY
-        self.btn_toc_syo.btn_color = C_PRIMARY if source == "syosetu" else C_SECONDARY
+        self.btn_toc_wct.btn_color = C_PRIMARY if source == "wct" else C_SURFACE_CONTAINER
+        self.btn_toc_syo.btn_color = C_PRIMARY if source == "syosetu" else C_SURFACE_CONTAINER
+        self._save_ui_pref("ui_toc_source", source)
         self.refresh_toc_view_from_cache(reset_scroll=True)
 
     def _step_toc_arc(self, delta: int):
@@ -874,6 +1040,7 @@ class EMTAppLayout(BoxLayout):
         high = max(available) if available else 10
         self.toc_selected_arc = max(low, min(high, self.toc_selected_arc + delta))
         self.toc_arc_lbl.text = f"Arc {self.toc_selected_arc}"
+        self._save_ui_pref("ui_toc_arc", self.toc_selected_arc)
         self.refresh_toc_view_from_cache(reset_scroll=True)
 
     def _get_completed_chapter_ids_fast(self) -> set:
@@ -1225,7 +1392,13 @@ class EMTAppLayout(BoxLayout):
                     f"{'Okundu' if marked else 'Okunmadı'} işaretlendi: Arc {live.arc_number} Bölüm {live.chapter_key}",
                     transient=True,
                 )
-            elif action in ('read', 'reader', 'share'):
+            elif action == 'reader':
+                if not live.is_complete:
+                    self.update_status('Hata: Okunabilir kayıt değişmiş; liste yenilendi.')
+                    self.refresh_library_list()
+                    return
+                self._open_chapter_reader_async(live)
+            elif action in ('read', 'share'):
                 state = manager.load(live.chapter_id)
                 if state is None or identity(state) != identity(expected) or not state.is_complete:
                     self.update_status('Hata: Okunabilir kayıt değişmiş; liste yenilendi.')
@@ -1233,8 +1406,6 @@ class EMTAppLayout(BoxLayout):
                     return
                 if action == 'read':
                     self._open_completed_epub(state)
-                elif action == 'reader':
-                    self._open_chapter_reader(state)
                 elif action == 'share':
                     self._share_completed_epub(state)
             elif action == 'confirmed-delete':
@@ -1271,6 +1442,68 @@ class EMTAppLayout(BoxLayout):
         has_next = self._find_next_completed_summary(state) is not None
         self._reader_modal.open(state, is_read=is_read, has_next=has_next)
 
+    def _open_chapter_reader_async(self, summary):
+        src = "WCT" if summary.source_type == "wct" else "Syosetu"
+        key_txt = summary.chapter_key or summary.chapter_id
+        title = summary.translated_chapter_title or summary.chapter_title or summary.chapter_id
+        gen = self._reader_modal.open_loading(
+            header_loc=f"Arc {summary.arc_number} · Bölüm {key_txt}",
+            title=title,
+            subtitle=f"BÖLÜM {key_txt} · {src.upper()} ÇEVİRİSİ",
+        )
+
+        def worker():
+            try:
+                from src.ui.reader_modal import _chunk_reader_blocks
+                cfg = self.services.get_config()
+                manager = self.services.checkpoint_manager(cfg.output.checkpoint_dir)
+                state = manager.load(summary.chapter_id)
+                expected_id = (summary.chapter_id, summary.arc_number, summary.chapter_key, summary.source_type)
+                if (
+                    state is None
+                    or not state.is_complete
+                    or (state.chapter_id, state.arc_number, state.chapter_key, state.source_type) != expected_id
+                ):
+                    def apply_invalid(dt, expected_gen=gen):
+                        if not self._ui_alive or self._reader_modal._render_generation != expected_gen:
+                            return
+                        self._reader_modal.dismiss()
+                        self.update_status('Hata: Okunabilir kayıt değişmiş; liste yenilendi.')
+                        self.refresh_library_list()
+
+                    self._ui_jobs.schedule(apply_invalid)
+                    return
+
+                is_read = self.services.get_read_status_store().is_read(state.chapter_id)
+                has_next = self._find_next_completed_summary(state) is not None
+                blocks = _chunk_reader_blocks(state.translated_paragraphs)
+
+                def apply_loaded(dt, st=state, rd=is_read, nxt=has_next, blk=blocks, expected_gen=gen):
+                    if not self._ui_alive:
+                        return
+                    self._reader_modal.open(
+                        st,
+                        is_read=rd,
+                        has_next=nxt,
+                        prechunked_blocks=blk,
+                        expected_generation=expected_gen,
+                    )
+
+                self._ui_jobs.schedule(apply_loaded)
+            except Exception as exc:
+                err_msg = str(exc)
+
+                def apply_error(dt, msg=err_msg, expected_gen=gen):
+                    if not self._ui_alive or self._reader_modal._render_generation != expected_gen:
+                        return
+                    self._reader_modal.dismiss()
+                    self.update_status(f'Hata: Bölüm okunamadı ({msg})', transient=True)
+                    self.append_log(f'[Okuyucu Hatası]: {msg}')
+
+                self._ui_jobs.schedule(apply_error)
+
+        self._ui_jobs.start(worker)
+
     def _toggle_state_read_marker(self, state: TranslationState) -> bool:
         marked = self.services.get_read_status_store().toggle_read(state.chapter_id)
         self.refresh_library_list()
@@ -1281,10 +1514,7 @@ class EMTAppLayout(BoxLayout):
         if nxt is None:
             self.update_status("Bu Arc'ta sonraki tamamlanmış bölüm yok.", transient=True)
             return
-        cfg = self.services.get_config()
-        loaded = self.services.checkpoint_manager(cfg.output.checkpoint_dir).load(nxt.chapter_id)
-        if loaded and loaded.is_complete:
-            self._open_chapter_reader(loaded)
+        self._open_chapter_reader_async(nxt)
 
     def _share_completed_epub(self, state: TranslationState):
         try:
@@ -1301,7 +1531,10 @@ class EMTAppLayout(BoxLayout):
                     )
                 )
             ok, msg = self.services.get_background_manager().share_file(
-                str(epub_path), mime_type="application/epub+zip", title=f"EPUB Paylaş: {epub_path.name}"
+                str(epub_path),
+                mime_type="application/epub+zip",
+                title=f"EPUB Paylaş: {epub_path.name}",
+                display_name=epub_path.name,
             )
             self.append_log(f"[EPUB Paylaş]: {msg}")
             self.update_status(msg, transient=True)
@@ -2028,9 +2261,17 @@ class EMTAppLayout(BoxLayout):
                                        if self._next_suggested_ch else 'Fihrist Tamamlandı')
 
             if auto_fill_initial and self._next_suggested_ch and (has_local or prog.last_completed_chapter != "0" or prog.last_worked_chapter != "0"):
-                self.arc_input.text = str(self._next_suggested_arc)
-                self.range_input.text = str(self._next_suggested_ch)
-                self._update_start_button_summary()
+                prev_restoring = self._restoring_ui_prefs
+                self._restoring_ui_prefs = True
+                try:
+                    if not self._has_saved_translate_arc:
+                        self.arc_input.text = str(self._next_suggested_arc)
+                        self.range_input.text = str(self._next_suggested_ch)
+                    elif self.arc_input.text.strip() == str(self._next_suggested_arc):
+                        self.range_input.text = str(self._next_suggested_ch)
+                    self._update_start_button_summary()
+                finally:
+                    self._restoring_ui_prefs = prev_restoring
         except Exception as e:
             self._next_suggested_ch = ''
             self.btn_load_next.disabled = True
@@ -2203,6 +2444,9 @@ class EMTAppLayout(BoxLayout):
         self.selected_source = source
         self.btn_src_wct.btn_color = C_PRIMARY_CONTAINER if source == "wct" else C_SURFACE_CONTAINER
         self.btn_src_syo.btn_color = C_PRIMARY_CONTAINER if source == "syosetu" else C_SURFACE_CONTAINER
+        if not getattr(self, "_restoring_ui_prefs", False):
+            self._has_saved_selected_source = True
+        self._save_ui_pref("ui_selected_source", source)
         self._update_start_button_summary()
         if hasattr(self, 'resume_info_lbl'):
             self.refresh_smart_resume_banner(auto_fill_initial=False)
@@ -2218,7 +2462,10 @@ class EMTAppLayout(BoxLayout):
         except Exception:
             max_arc = 10
         new_val = max(1, min(max(10, max_arc), curr + delta))
+        self._has_saved_translate_arc = True
+        self._pending_ui_prefs.pop("ui_translate_arc", None)
         self.arc_input.text = str(new_val)
+        self._save_ui_pref("ui_translate_arc", new_val)
 
     def _mask_api_key(self):
         self.api_key_input.ti.password = True
@@ -2428,8 +2675,13 @@ class EMTAppLayout(BoxLayout):
                 self._refresh_api_keys_list()
                 self.append_log("[Uyarı]: Henüz API anahtarı girilmemiş. 'Ayarlar' sekmesinden ekleyin.")
 
-            if cfg.source and cfg.source.default_source in ("wct", "syosetu"):
-                self.set_source(cfg.source.default_source)
+            if not getattr(self, "_has_saved_selected_source", False) and cfg.source and cfg.source.default_source in ("wct", "syosetu"):
+                prev_restoring = self._restoring_ui_prefs
+                self._restoring_ui_prefs = True
+                try:
+                    self.set_source(cfg.source.default_source)
+                finally:
+                    self._restoring_ui_prefs = prev_restoring
             if hasattr(cfg, "output") and hasattr(cfg.output, "epub_dir"):
                 if platform == "android":
                     self.append_log("[Kayıt Konumu]: İndirilenler (Downloads/EMT_Translator)")
@@ -2955,6 +3207,7 @@ class EMTTranslatorApp(App):
     def on_pause(self):
         self._stop_ime_polling()
         if self.root:
+            self.root._flush_pending_ui_prefs()
             self.root._mask_api_key()
         if self.root and self.root.is_running:
             self.root.append_log(
@@ -2980,6 +3233,7 @@ class EMTTranslatorApp(App):
             Window.unbind(on_resize=self._on_window_size)
             self._keyboard_resize_bound = False
         if self.root:
+            self.root._flush_pending_ui_prefs()
             self.root._ui_alive = False
             self.root._gallery_cancel.set()
             self.root._dismiss_battery_popup()

@@ -176,10 +176,185 @@ class Phase4CoreFeaturesTests(unittest.TestCase):
             self.assertEqual(started_intents[0].action, FakeIntent.ACTION_VIEW)
             self.assertEqual(chooser_called, [])
 
+    def test_share_file_android_casts_parcelable_sets_clipdata_and_stages_images(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from src.android_notify import AndroidBackgroundManager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files_dir = root / "files"
+            cache_dir = root / "cache"
+            out_dir = files_dir / "emt-data" / "output"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            cache_dir.mkdir(parents=True, exist_ok=True)
+
+            private_epub = out_dir / "ReZero_WCT_Arc9_Chap23.epub"
+            private_epub.write_bytes(b"PK\x03\x04epub")
+            external_epub = root / "External_Arc10_Chap1.epub"
+            external_epub.write_bytes(b"PK\x03\x04ext")
+            cached_img = root / "a1b2c3d4.jpg"
+            cached_img.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+
+            started_intents = []
+            cast_calls = []
+            clip_calls = []
+            chooser_calls = []
+
+            class FakeIntent:
+                ACTION_SEND = "android.intent.action.SEND"
+                ACTION_VIEW = "android.intent.action.VIEW"
+                EXTRA_STREAM = "android.intent.extra.STREAM"
+                FLAG_GRANT_READ_URI_PERMISSION = 1
+                FLAG_ACTIVITY_NEW_TASK = 268435456
+
+                def __init__(self, action):
+                    self.action = action
+                    self.mime = None
+                    self.extras = {}
+                    self.clip_data = None
+                    self.flags = 0
+                    self.data = None
+
+                def setType(self, mime):
+                    self.mime = mime
+
+                def setDataAndType(self, uri, mime):
+                    self.data = uri
+                    self.mime = mime
+
+                def putExtra(self, key, value):
+                    self.extras[key] = value
+
+                def setClipData(self, clip):
+                    self.clip_data = clip
+
+                def addFlags(self, flags):
+                    self.flags |= flags
+
+                @staticmethod
+                def createChooser(intent, title):
+                    chooser_calls.append((intent, title))
+                    wrapped = FakeIntent("android.intent.action.CHOOSER")
+                    wrapped.target_intent = intent
+                    wrapped.title = title
+                    return wrapped
+
+            def fake_cast(java_type, value):
+                cast_calls.append((java_type, value))
+                return ("CAST", java_type, value)
+
+            def fake_new_raw_uri(label, uri):
+                clip_calls.append((label, uri))
+                return ("CLIP", label, uri)
+
+            fake_activity = SimpleNamespace(
+                startActivity=lambda intent: started_intents.append(intent),
+                getPackageName=lambda: "org.emt.test",
+                getFilesDir=lambda: SimpleNamespace(getAbsolutePath=lambda: str(files_dir)),
+                getCacheDir=lambda: SimpleNamespace(getAbsolutePath=lambda: str(cache_dir)),
+            )
+            classes = {
+                "org.kivy.android.PythonActivity": SimpleNamespace(mActivity=fake_activity),
+                "android.content.Intent": FakeIntent,
+                "android.net.Uri": SimpleNamespace(parse=lambda s: s),
+                "android.content.ClipData": SimpleNamespace(newRawUri=fake_new_raw_uri),
+                "java.lang.String": lambda s: s,
+                "android.os.Build$VERSION": SimpleNamespace(SDK_INT=28),
+                "android.os.Environment": SimpleNamespace(
+                    DIRECTORY_DOWNLOADS="Download",
+                    getExternalStoragePublicDirectory=lambda _d: SimpleNamespace(
+                        getAbsolutePath=lambda: str(root / "public_dl")
+                    ),
+                ),
+            }
+            fake_jnius = SimpleNamespace(autoclass=lambda name: classes[name], cast=fake_cast)
+
+            mgr = AndroidBackgroundManager()
+            mgr.is_android = True
+            mgr._context = fake_activity
+            mgr._init_android_handles = lambda: True
+
+            with patch.dict(sys.modules, {"jnius": fake_jnius}):
+                ok1, msg1 = mgr.share_file(
+                    str(private_epub),
+                    mime_type="application/epub+zip",
+                    title="EPUB Paylaş",
+                    display_name=private_epub.name,
+                )
+                ok2, msg2 = mgr.share_file(
+                    str(external_epub),
+                    mime_type="application/epub+zip",
+                    title="Harici EPUB",
+                )
+                ok3, msg3 = mgr.share_file(
+                    str(cached_img),
+                    mime_type="image/jpeg",
+                    title="Paylaş: Cilt 44",
+                    display_name="Vol44_02.webp",
+                )
+                ok_view, msg_view = mgr.open_epub_file(str(private_epub))
+
+            self.assertTrue(ok1, msg1)
+            self.assertTrue(ok2, msg2)
+            self.assertTrue(ok3, msg3)
+            self.assertTrue(ok_view, msg_view)
+            self.assertEqual(len(started_intents), 4)
+
+            chooser1 = started_intents[0]
+            self.assertEqual(chooser1.action, "android.intent.action.CHOOSER")
+            self.assertEqual(chooser1.title, ("CAST", "java.lang.CharSequence", "EPUB Paylaş"))
+            self.assertTrue(chooser1.flags & FakeIntent.FLAG_GRANT_READ_URI_PERMISSION)
+            send1 = chooser1.target_intent
+            self.assertEqual(
+                send1.extras[FakeIntent.EXTRA_STREAM],
+                ("CAST", "android.os.Parcelable", "content://org.emt.test.epubprovider/output/ReZero_WCT_Arc9_Chap23.epub"),
+            )
+            self.assertTrue(send1.flags & FakeIntent.FLAG_GRANT_READ_URI_PERMISSION)
+            self.assertEqual(
+                send1.clip_data,
+                ("CLIP", ("CAST", "java.lang.CharSequence", "ReZero_WCT_Arc9_Chap23.epub"), "content://org.emt.test.epubprovider/output/ReZero_WCT_Arc9_Chap23.epub"),
+            )
+
+            send2 = started_intents[1].target_intent
+            self.assertIn(
+                "content://org.emt.test.epubprovider/share/External_Arc10_Chap1.epub",
+                send2.extras[FakeIntent.EXTRA_STREAM][2],
+            )
+            self.assertTrue((cache_dir / "emt-share" / "External_Arc10_Chap1.epub").is_file())
+
+            send3 = started_intents[2].target_intent
+            self.assertEqual(
+                send3.extras[FakeIntent.EXTRA_STREAM][2],
+                "content://org.emt.test.epubprovider/share/Vol44_02.jpg",
+            )
+            self.assertTrue((cache_dir / "emt-share" / "Vol44_02.jpg").is_file())
+
+            self.assertEqual(started_intents[3].action, FakeIntent.ACTION_VIEW)
+            self.assertEqual(
+                started_intents[3].data,
+                "content://org.emt.test.epubprovider/output/ReZero_WCT_Arc9_Chap23.epub",
+            )
+
+    def test_epub_content_provider_java_supports_share_root_and_image_mimes(self):
+        java_path = Path(__file__).resolve().parents[1] / "android_native/org/emt/background/EpubContentProvider.java"
+        src = java_path.read_text(encoding="utf-8")
+        self.assertIn('"share"', src)
+        self.assertIn("getCacheDir()", src)
+        self.assertIn("emt-share", src)
+        self.assertIn("image/jpeg", src)
+        self.assertIn("image/png", src)
+        self.assertIn("getCanonicalFile()", src)
+        self.assertIn('contains("..")', src)
+        self.assertIn('"r".equals(mode)', src)
+
 
 @unittest.skipUnless(importlib.util.find_spec("kivy"), "Kivy runtime required")
 class Phase4ReaderAndUsageUITests(unittest.TestCase):
     def test_built_in_reader_opens_steps_font_and_navigates_next(self):
+        import time
+        from kivy.clock import Clock
         from tools.benchmark_ui import synthetic_layout
 
         with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
@@ -198,11 +373,28 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
             layout.refresh_library_list()
             layout.on_library_action("arc7_chapter1", "reader")
             self.assertTrue(layout._reader_modal.is_open)
+            self.assertTrue(layout._reader_modal._is_loading)
+
+            deadline = time.monotonic() + 3.0
+            while (layout._reader_modal._is_loading or layout._reader_modal._body_lbl is None) and time.monotonic() < deadline:
+                time.sleep(0.01)
+                Clock.tick()
+
+            self.assertFalse(layout._reader_modal._is_loading)
+            self.assertIsNotNone(layout._reader_modal._body_lbl)
             self.assertIn("Birinci bölüm paragrafı.", layout._reader_modal._body_lbl.text)
             before_fs = layout._reader_modal._font_size
             layout._reader_modal._step_font(2)
             self.assertEqual(layout._reader_modal._font_size, before_fs + 2)
+
             layout._open_next_completed_chapter(layout._reader_modal._state)
+            self.assertTrue(layout._reader_modal._is_loading)
+            deadline = time.monotonic() + 3.0
+            while (layout._reader_modal._is_loading or layout._reader_modal._body_lbl is None) and time.monotonic() < deadline:
+                time.sleep(0.01)
+                Clock.tick()
+
+            self.assertFalse(layout._reader_modal._is_loading)
             self.assertIn("İkinci bölüm paragrafı.", layout._reader_modal._body_lbl.text)
             layout._reader_modal.dismiss()
             self.assertFalse(layout._reader_modal.is_open)
@@ -217,6 +409,7 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
         self.assertTrue(all(len(text) <= 1200 for _k, text in blocks))
 
     def test_reader_opens_progressively_without_blocking_all_blocks(self):
+        import time
         from kivy.clock import Clock
         from src.ui.reader_modal import ChapterReaderModal, _INITIAL_BLOCK_BATCH
 
@@ -241,16 +434,152 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
         self.assertTrue(modal.is_open)
         self.assertEqual(len(modal._body_labels), _INITIAL_BLOCK_BATCH)
         self.assertGreater(len(modal._pending_blocks), 0)
-        import time
+        self.assertTrue(all(lbl.width >= 200 for lbl in modal._body_labels))
+
+        # Idle ticks at top must not dump the whole chapter at once.
+        for _ in range(5):
+            time.sleep(0.02)
+            Clock.tick()
+        self.assertGreater(len(modal._pending_blocks), 0)
+
+        modal._scroll.scroll_y = 0.0
         deadline = time.monotonic() + 3.0
         while modal._pending_blocks and time.monotonic() < deadline:
-            time.sleep(0.025)
+            modal._scroll.scroll_y = 0.0
+            modal._maybe_load_more()
+            time.sleep(0.02)
             Clock.tick()
         self.assertEqual(modal._pending_blocks, [])
         self.assertGreater(len(modal._body_labels), 10)
         self.assertIsNone(modal._loading_lbl)
         modal.dismiss()
         self.assertFalse(modal.is_open)
+
+    def test_reader_open_loading_overlay_and_stale_generation_cancel(self):
+        from kivy.clock import Clock
+        from src.ui.reader_modal import ChapterReaderModal
+
+        state = TranslationState(
+            arc_number=9,
+            chapter_id="arc9_chapter1",
+            chapter_key="1",
+            source_type="wct",
+            translated_chapter_title="Bölüm 1",
+            total_paragraphs=1,
+            current_index=1,
+            translated_paragraphs=["Güncel metin."],
+            status="completed",
+            title_status="completed",
+            text_status="completed",
+        )
+        modal = ChapterReaderModal()
+        gen1 = modal.open_loading(header_loc="Arc 9 · Bölüm 1", title="Bölüm 1", subtitle="WCT")
+        self.assertTrue(modal.is_open)
+        self.assertTrue(modal._is_loading)
+        self.assertIsNotNone(modal._loading_overlay.parent)
+
+        gen2 = modal.open_loading(header_loc="Arc 9 · Bölüm 2", title="Bölüm 2", subtitle="WCT")
+        self.assertGreater(gen2, gen1)
+
+        # Stale generation must be ignored.
+        modal.open(state, expected_generation=gen1)
+        self.assertTrue(modal._is_loading)
+        self.assertIsNone(modal._state)
+
+        # Matching generation reveals content and removes loading overlay.
+        modal.open(state, expected_generation=gen2)
+        for _ in range(6):
+            Clock.tick()
+        self.assertFalse(modal._is_loading)
+        self.assertIsNone(modal._loading_overlay.parent)
+        self.assertIn("Güncel metin.", modal._body_lbl.text)
+
+        modal.dismiss()
+        self.assertFalse(modal.is_open)
+
+    def test_ui_preferences_persist_across_restarts_without_writing_on_empty_start(self):
+        import json
+        import main
+        from kivy.core.window import Window
+        from src.session import AppSession
+        from src.ui.theme import C_PRIMARY, C_PRIMARY_CONTAINER
+
+        def make_layout(root_dir: Path):
+            (root_dir / "glossary.json").write_text('{"terms":{"Subaru":"Subaru"}}', encoding="utf-8")
+            (root_dir / "config.json").write_text(json.dumps({
+                "models": ["ui-fixture-model"],
+                "api_keys": [],
+                "glossary": {"path": str(root_dir / "glossary.json")},
+                "output": {
+                    "checkpoint_dir": str(root_dir / "checkpoints"),
+                    "epub_dir": str(root_dir / "output"),
+                    "log_dir": str(root_dir / "logs"),
+                },
+            }), encoding="utf-8")
+            session = AppSession(root_dir, environment={}, platform_name="linux")
+            layout = main.EMTAppLayout(services=session)
+            layout.size = (360, 800)
+            Window.add_widget(layout)
+            layout._ui_jobs.unschedule(layout._deferred_init)
+            layout._deferred_init(0)
+            return session, layout
+
+        def close_layout(session, layout):
+            app = main.EMTTranslatorApp(services=session)
+            app.root = layout
+            app.on_stop()
+            Window.remove_widget(layout)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root_dir = Path(directory)
+            s1, l1 = make_layout(root_dir)
+            try:
+                self.assertFalse((root_dir / "user_settings.json").exists())
+                l1.set_source("syosetu")
+                l1._step_arc(1)
+                l1._set_toc_source("syosetu")
+                l1._step_toc_arc(1)
+                l1.toc_screen.set_filter("done")
+                l1._set_gallery_arc(8)
+                l1._set_gallery_volume(35)
+                l1.library_screen.set_filter("completed")
+                l1.models_screen.set_filter("custom")
+                l1._reader_modal._step_font(3)
+            finally:
+                close_layout(s1, l1)
+
+            self.assertTrue((root_dir / "user_settings.json").is_file())
+
+            s2, l2 = make_layout(root_dir)
+            try:
+                self.assertEqual(l2.selected_source, "syosetu")
+                self.assertEqual(list(l2.btn_src_syo.btn_color), list(C_PRIMARY_CONTAINER))
+                self.assertEqual(l2.arc_input.text, "8")
+                self.assertEqual(l2.toc_selected_source, "syosetu")
+                self.assertEqual(l2.toc_screen.source_select.text, "Syosetu")
+                self.assertEqual(list(l2.btn_toc_syo.btn_color), list(C_PRIMARY))
+                self.assertEqual(l2.toc_selected_arc, 8)
+                self.assertEqual(l2.toc_arc_lbl.text, "Arc 8")
+                self.assertEqual(l2.toc_screen._filter, "done")
+                self.assertEqual(l2.toc_screen.btn_toc_filter.text, "Çevrildi")
+                self.assertEqual(l2.gallery_selected_arc, 8)
+                self.assertEqual(l2.gallery_screen.arc_select.text, "Arc 8")
+                self.assertEqual(l2.gallery_selected_volume, 35)
+                self.assertEqual(l2.gallery_screen.vol_select.text, "Cilt 35")
+                self.assertEqual(l2.library_screen._filter, "completed")
+                l2.switch_tab("library")
+                self.assertEqual(
+                    list(l2.library_screen.filter_buttons["completed"].btn_color),
+                    list(C_PRIMARY_CONTAINER),
+                )
+                self.assertEqual(l2.models_screen._filter, "custom")
+                self.assertEqual(
+                    list(l2.models_screen.gl_filter_buttons["custom"].btn_color),
+                    list(C_PRIMARY_CONTAINER),
+                )
+                self.assertEqual(l2._reader_modal._font_size, 18)
+            finally:
+                close_layout(s2, l2)
 
     def test_api_keys_list_renders_local_usage_summary(self):
         from tools.benchmark_ui import synthetic_layout
