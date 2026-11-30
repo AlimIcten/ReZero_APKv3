@@ -1,15 +1,19 @@
-"""Lightweight built-in dark-theme chapter reader modal backed by saved checkpoints.
+"""Lightweight virtualized dark-theme chapter reader modal backed by saved checkpoints.
 
-Opens immediately with an in-modal loading overlay while checkpoint I/O runs off
-the UI thread, creates bounded-height FlowLabel blocks directly at target width
-(never generating narrow high-aspect-ratio textures), and lazily loads remaining
-blocks as the user scrolls so long Re:Zero chapters never freeze the UI thread.
+Uses a Kivy ``RecycleView`` so only the ~6-10 paragraphs visible on screen are
+allocated and textured at any time. Opening a long chapter, scrolling rapidly,
+changing font size (``A-`` / ``A+``), and restoring the user's last reading
+position all happen without rendering off-screen blocks.
 """
 
-from typing import Optional
+import math
+from typing import Callable, Dict, List, Optional, Tuple
 
 from kivy.clock import Clock
 from kivy.core.window import Window
+from kivy.uix.recycleboxlayout import RecycleBoxLayout
+from kivy.uix.recycleview import RecycleView
+from kivy.uix.recycleview.views import RecycleDataViewBehavior
 
 from ..translator import is_separator_paragraph
 from .widgets import (
@@ -21,7 +25,6 @@ from .widgets import (
     Label,
     ModalView,
     ModernButton,
-    ScrollView,
     SmoothProgressBar,
     Widget,
     dp,
@@ -40,20 +43,18 @@ from .widgets import (
     C_TRANSPARENT,
 )
 
-_MAX_BLOCK_CHARS = 650
-_MAX_BLOCK_PARAGRAPHS = 4
-_INITIAL_BLOCK_BATCH = 6
-_INITIAL_FRAME_CHUNK = 3
-_LAZY_BLOCK_BATCH = 4
-_PREFETCH_VIEWPORT_MULTIPLIER = 3.0
-_IDLE_TRICKLE_INTERVAL_S = 0.14
-_FONT_STEP_SYNC_COUNT = 6
+_MAX_BLOCK_CHARS = 360
+_MAX_BLOCK_PARAGRAPHS = 2
+_LINE_HEIGHT = 1.48
+_ROW_SPACING_DP = 12
+_BODY_PAD_X_DP = 20
+_POSITION_SAVE_DELAY_S = 0.6
 
 
-def _chunk_reader_blocks(paragraphs):
-    """Group paragraphs into GPU-safe text blocks while isolating scene breaks."""
-    blocks = []
-    buf = []
+def _chunk_reader_blocks(paragraphs) -> List[Tuple[str, str]]:
+    """Group paragraphs into small GPU-friendly text blocks while isolating scene breaks."""
+    blocks: List[Tuple[str, str]] = []
+    buf: List[str] = []
     buf_chars = 0
 
     def flush():
@@ -81,8 +82,142 @@ def _chunk_reader_blocks(paragraphs):
     return blocks
 
 
+def _estimate_block_height(kind: str, text: str, content_width: float, font_size_sp: int) -> float:
+    """Fast zero-texture analytical height estimate for RecycleView rows."""
+    width = max(float(dp(180)), float(content_width))
+    if kind == "header":
+        title_px = float(sp(19))
+        chars_per_line = max(12.0, width / max(1.0, title_px * 0.56))
+        lines = max(1, math.ceil(len(text or "") / chars_per_line))
+        return float(sp(18) + dp(8) + lines * title_px * 1.32 + dp(18))
+
+    font_px = float(sp(max(12, min(24, int(font_size_sp)))))
+    line_px = font_px * _LINE_HEIGHT
+    if kind == "sep":
+        return max(float(dp(28)), line_px + float(dp(10)))
+
+    chars_per_line = max(14.0, width / max(1.0, font_px * 0.53))
+    total_lines = 0
+    for para in str(text or "").split("\n"):
+        if not para:
+            total_lines += 1
+        else:
+            total_lines += max(1, math.ceil(len(para) / chars_per_line))
+    return max(float(dp(26)), total_lines * line_px + float(dp(4)))
+
+
+class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
+    """Virtualized row rendering either the chapter title header or a body/separator block."""
+
+    def __init__(self, **kwargs):
+        super().__init__(orientation="vertical", size_hint_y=None, spacing=dp(6), **kwargs)
+        self._row_index = -1
+        self._kind = "text"
+        self._on_measured: Optional[Callable[[int, float], None]] = None
+        self._last_reported_h = 0.0
+        self._applying = False
+
+        self._sub_lbl = Label(
+            text="",
+            font_size="11sp",
+            bold=True,
+            color=C_PRIMARY,
+            size_hint_y=None,
+            height=0,
+            opacity=0,
+            halign="left",
+            valign="middle",
+            shorten=True,
+            shorten_from="right",
+            markup=False,
+        )
+        self._sub_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
+
+        self._body_lbl = FlowLabel(
+            text="",
+            font_size="15sp",
+            color=C_TEXT,
+            size_hint_y=None,
+        )
+        self._body_lbl.line_height = _LINE_HEIGHT
+        self._body_lbl.bind(texture_size=self._on_texture_size)
+
+        self._sep_line = CardBox(
+            bg_color=C_HAIRLINE,
+            border_color=C_TRANSPARENT,
+            radius_val=0,
+            size_hint_y=None,
+            height=0,
+            opacity=0,
+        )
+
+        self.add_widget(self._sub_lbl)
+        self.add_widget(self._body_lbl)
+        self.add_widget(self._sep_line)
+
+    def refresh_view_attrs(self, rv, index, data):
+        self._applying = True
+        try:
+            self._row_index = int(index)
+            self._kind = str(data.get("kind") or "text")
+            self._on_measured = data.get("on_measured")
+            target_w = max(float(dp(180)), float(data.get("content_width") or dp(280)))
+            self._last_reported_h = float(data.get("height") or dp(32))
+
+            if self._kind == "header":
+                self._sub_lbl.text = str(data.get("subtitle") or "")
+                self._sub_lbl.height = sp(18)
+                self._sub_lbl.opacity = 1.0
+                self._sep_line.height = dp(1)
+                self._sep_line.opacity = 1.0
+                self.spacing = dp(6)
+                self.padding = [0, dp(4), 0, dp(8)]
+
+                self._body_lbl.bold = True
+                self._body_lbl.font_size = "19sp"
+                self._body_lbl.color = C_TEXT
+                self._body_lbl.halign = "left"
+                self._body_lbl.line_height = 1.25
+                self._body_lbl.text_size = (target_w, None)
+                self._body_lbl.text = str(data.get("text") or "")
+            else:
+                self._sub_lbl.text = ""
+                self._sub_lbl.height = 0
+                self._sub_lbl.opacity = 0.0
+                self._sep_line.height = 0
+                self._sep_line.opacity = 0.0
+                self.spacing = 0
+                self.padding = [0, dp(2), 0, dp(2)]
+
+                fs = f"{int(data.get('font_size') or 15)}sp"
+                self._body_lbl.bold = False
+                self._body_lbl.font_size = fs
+                self._body_lbl.color = C_MUTED if self._kind == "sep" else C_TEXT
+                self._body_lbl.halign = "center" if self._kind == "sep" else "left"
+                self._body_lbl.line_height = _LINE_HEIGHT
+                self._body_lbl.text_size = (target_w, None)
+                self._body_lbl.text = str(data.get("text") or "")
+            return super().refresh_view_attrs(rv, index, data)
+        finally:
+            self._applying = False
+
+    def _on_texture_size(self, widget, tex_size):
+        if self._applying or self._row_index < 0:
+            return
+        th = float(tex_size[1] or 0.0)
+        if th <= 0.0:
+            return
+        if self._kind == "header":
+            real_h = max(float(dp(48)), float(sp(18)) + th + float(dp(1)) + float(dp(24)))
+        else:
+            real_h = max(float(dp(24)), th + float(dp(4)))
+        if abs(real_h - self._last_reported_h) >= 3.0 and callable(self._on_measured):
+            self._last_reported_h = real_h
+            self._on_measured(self._row_index, real_h)
+
+
 class ChapterReaderModal:
-    """In-app dark-mode reader with loading overlay, lazy scroll loading, font sizing, read marker, and next chapter."""
+    """Virtualized in-app dark-mode reader with instant font sizing and reading-position memory."""
 
     def __init__(
         self,
@@ -91,6 +226,7 @@ class ChapterReaderModal:
         on_toggle_read=None,
         on_next_chapter=None,
         on_font_size_changed=None,
+        on_save_position=None,
         initial_font_size: int = 15,
     ):
         self._popup = None
@@ -102,26 +238,27 @@ class ChapterReaderModal:
         self._on_toggle_read = on_toggle_read
         self._on_next_chapter = on_next_chapter
         self._on_font_size_changed = on_font_size_changed
+        self._on_save_position = on_save_position
+
         self._body_host = None
-        self._body_wrap = None
-        self._body_labels = []
-        self._body_lbl = None  # Compatibility reference to first text block
-        self._pending_blocks = []
+        self._rv: Optional[RecycleView] = None
+        self._rv_layout: Optional[RecycleBoxLayout] = None
+        self._blocks: List[Tuple[str, str]] = []
+        self._header_title = ""
+        self._header_subtitle = ""
         self._render_generation = 0
         self._batch_ev = None
-        self._scroll_load_ev = None
-        self._idle_ev = None
-        self._font_ev = None
         self._loading_anim_ev = None
-        self._appending_blocks = False
+        self._pos_save_ev = None
+        self._measure_ev = None
+        self._pending_height_updates: Dict[int, float] = {}
+        self._restoring_scroll = False
+        self._last_saved_key: Optional[Tuple[str, int, int]] = None
+
         self._loading_overlay = None
         self._loading_title_lbl = None
         self._loading_bar = None
-        self._loading_lbl = None
-        self._title_lbl = None
-        self._sub_lbl = None
         self._header_loc_lbl = None
-        self._scroll = None
         self._btn_read_mark = None
         self._btn_epub = None
         self._btn_next = None
@@ -130,10 +267,31 @@ class ChapterReaderModal:
     def is_open(self) -> bool:
         return self._popup is not None
 
+    @property
+    def _scroll(self):
+        """Compatibility alias for tests and scroll helpers."""
+        return self._rv
+
+    @property
+    def _body_lbl(self):
+        """Compatibility reference returning an object with ``.text`` of the first body block."""
+        if not self._blocks:
+            return None
+        for kind, text in self._blocks:
+            if kind == "text":
+                # Return live visible widget if present, else lightweight proxy with .text
+                if self._rv_layout is not None:
+                    for child in getattr(self._rv_layout, "children", ()):
+                        if getattr(child, "_kind", None) == "text" and getattr(child, "_body_lbl", None) is not None:
+                            if child._body_lbl.text == text:
+                                return child._body_lbl
+                return _BlockTextProxy(text)
+        return None
+
     def _cancel_pending_jobs(self):
         self._render_generation += 1
-        self._pending_blocks = []
-        for attr in ("_batch_ev", "_scroll_load_ev", "_idle_ev", "_font_ev", "_loading_anim_ev"):
+        self._pending_height_updates.clear()
+        for attr in ("_batch_ev", "_loading_anim_ev", "_pos_save_ev", "_measure_ev"):
             ev = getattr(self, attr, None)
             if ev is not None:
                 ev.cancel()
@@ -141,25 +299,40 @@ class ChapterReaderModal:
 
     def _reset_view_refs(self):
         self._is_loading = False
-        self._appending_blocks = False
+        self._restoring_scroll = False
         self._state = None
+        self._blocks = []
+        self._header_title = ""
+        self._header_subtitle = ""
         self._body_host = None
-        self._body_wrap = None
-        self._body_labels = []
-        self._body_lbl = None
-        self._loading_lbl = None
+        self._rv = None
+        self._rv_layout = None
         self._loading_overlay = None
         self._loading_title_lbl = None
         self._loading_bar = None
         self._header_loc_lbl = None
-        self._title_lbl = None
-        self._sub_lbl = None
-        self._scroll = None
         self._btn_read_mark = None
         self._btn_epub = None
         self._btn_next = None
 
+    def save_current_position(self) -> None:
+        """Persist current chapter reading position immediately if a chapter is open."""
+        if self._state is None or self._is_loading or not self._blocks:
+            return
+        if not callable(self._on_save_position):
+            return
+        block_idx, progress = self.get_reading_position()
+        sig = (str(self._state.chapter_id), int(block_idx), int(round(progress * 1000)))
+        if sig == self._last_saved_key:
+            return
+        self._last_saved_key = sig
+        try:
+            self._on_save_position(self._state, block_idx, progress)
+        except Exception:
+            pass
+
     def dismiss(self, *args):
+        self.save_current_position()
         self._cancel_pending_jobs()
         popup, self._popup = self._popup, None
         if popup is not None:
@@ -168,25 +341,19 @@ class ChapterReaderModal:
         self._reset_view_refs()
 
     def _content_width(self) -> float:
-        if self._body_wrap is not None and self._body_wrap.width > dp(120):
-            return float(self._body_wrap.width)
-        if self._scroll is not None and self._scroll.width > dp(120):
-            return max(dp(200), float(self._scroll.width) - dp(40))
+        if self._rv is not None and self._rv.width > dp(120):
+            return max(dp(180), float(self._rv.width) - dp(_BODY_PAD_X_DP * 2))
         win_w = float(getattr(Window, "width", 0) or 0)
-        return max(dp(200), win_w - dp(40))
+        return max(dp(180), win_w - dp(_BODY_PAD_X_DP * 2))
 
-    def _make_block_label(self, kind: str, text: str, *, width: Optional[float] = None):
-        target_w = float(width) if (width and width > dp(120)) else self._content_width()
-        lbl = FlowLabel(
-            text=text,
-            font_size=f"{self._font_size}sp",
-            color=C_MUTED if kind == "sep" else C_TEXT,
-            width=target_w,
-            text_size=(target_w, None),
-        )
-        lbl.halign = "center" if kind == "sep" else "left"
-        lbl.line_height = 1.48
-        return lbl
+    def _is_touch_active(self) -> bool:
+        rv = self._rv
+        if rv is None:
+            return False
+        if getattr(rv, "_touch", None) is not None:
+            return True
+        eff = getattr(rv, "effect_y", None)
+        return bool(eff is not None and getattr(eff, "is_manual", False))
 
     def _set_loading_visible(self, visible: bool, *, title: str = "Bölüm yükleniyor…"):
         if self._loading_anim_ev is not None:
@@ -197,15 +364,15 @@ class ChapterReaderModal:
             if self._loading_title_lbl is not None:
                 self._loading_title_lbl.text = title
             if self._loading_bar is not None:
-                self._loading_bar.val = 22.0
+                self._loading_bar.val = 28.0
             if (
                 self._loading_overlay is not None
                 and self._body_host is not None
                 and self._loading_overlay.parent is None
             ):
                 self._body_host.add_widget(self._loading_overlay)
-            if self._scroll is not None:
-                self._scroll.opacity = 0.0
+            if self._rv is not None:
+                self._rv.opacity = 0.0
             gen = self._render_generation
 
             def _pulse(dt, expected_gen=gen):
@@ -214,7 +381,7 @@ class ChapterReaderModal:
                     return
                 if self._loading_bar is not None:
                     cur = float(self._loading_bar.val)
-                    self._loading_bar.val = 22.0 if cur >= 92.0 else cur + 14.0
+                    self._loading_bar.val = 28.0 if cur >= 92.0 else cur + 16.0
                 self._loading_anim_ev = Clock.schedule_once(_pulse, 0.08)
 
             self._loading_anim_ev = Clock.schedule_once(_pulse, 0.08)
@@ -222,190 +389,219 @@ class ChapterReaderModal:
             self._is_loading = False
             if self._loading_overlay is not None and self._loading_overlay.parent is not None:
                 self._loading_overlay.parent.remove_widget(self._loading_overlay)
-            if self._scroll is not None:
-                self._scroll.opacity = 1.0
+            if self._rv is not None:
+                self._rv.opacity = 1.0
 
-    def _is_touch_active(self) -> bool:
-        scroll = self._scroll
-        if scroll is None:
-            return False
-        if getattr(scroll, "_touch", None) is not None:
-            return True
-        eff = getattr(scroll, "effect_y", None)
-        return bool(eff is not None and getattr(eff, "is_manual", False))
+    def _build_rv_data(self) -> List[Dict[str, object]]:
+        width = self._content_width()
+        fs = self._font_size
+        items: List[Dict[str, object]] = [
+            {
+                "kind": "header",
+                "subtitle": self._header_subtitle,
+                "text": self._header_title,
+                "font_size": fs,
+                "content_width": width,
+                "height": _estimate_block_height("header", self._header_title, width, fs),
+                "on_measured": self._on_row_measured,
+            }
+        ]
+        for kind, text in self._blocks:
+            items.append(
+                {
+                    "kind": kind,
+                    "subtitle": "",
+                    "text": text,
+                    "font_size": fs,
+                    "content_width": width,
+                    "height": _estimate_block_height(kind, text, width, fs),
+                    "on_measured": self._on_row_measured,
+                }
+            )
+        return items
 
-    def _append_blocks_preserve_scroll(
-        self,
-        chunk,
-        *,
-        preserve_scroll: bool = True,
-        measure_now: bool = True,
-    ):
-        if self._body_wrap is None:
+    def _total_content_height(self) -> float:
+        if self._rv is None or not self._rv.data:
+            return 0.0
+        spacing = float(dp(_ROW_SPACING_DP))
+        pad_y = float(dp(18) + dp(32))
+        total = pad_y
+        count = len(self._rv.data)
+        for item in self._rv.data:
+            total += float(item.get("height") or 0.0)
+        if count > 1:
+            total += spacing * (count - 1)
+        return total
+
+    def _row_top_offset(self, data_index: int) -> float:
+        """Distance in pixels from the top of the list to the top of ``data_index``."""
+        if self._rv is None or not self._rv.data:
+            return 0.0
+        idx = max(0, min(len(self._rv.data) - 1, int(data_index)))
+        spacing = float(dp(_ROW_SPACING_DP))
+        y = float(dp(18))
+        for i in range(idx):
+            y += float(self._rv.data[i].get("height") or 0.0) + spacing
+        return y
+
+    def _current_dist_from_top(self) -> Tuple[float, float]:
+        """Return ``(dist_from_top, scrollable)`` for the current scroll position."""
+        rv = self._rv
+        if rv is None or rv.height <= 0:
+            return 0.0, 0.0
+        total_h = self._total_content_height()
+        scrollable = max(0.0, total_h - float(rv.height))
+        if scrollable <= 0.0:
+            return 0.0, 0.0
+        sy = max(0.0, min(1.0, float(rv.scroll_y)))
+        return (1.0 - sy) * scrollable, scrollable
+
+    def _current_anchor(self) -> Tuple[int, float]:
+        """Return ``(block_index, intra_row_ratio)`` for the paragraph at the top of the viewport."""
+        if self._rv is None or len(self._rv.data) <= 1:
+            return 0, 0.0
+        dist_from_top, scrollable = self._current_dist_from_top()
+        if scrollable <= 0.0 or dist_from_top <= 1.0:
+            return 0, 0.0
+        spacing = float(dp(_ROW_SPACING_DP))
+        cursor = float(dp(18))
+        for i, item in enumerate(self._rv.data):
+            row_h = max(1.0, float(item.get("height") or 1.0))
+            if cursor + row_h + spacing > dist_from_top or i == len(self._rv.data) - 1:
+                block_idx = max(0, i - 1)  # index 0 is header
+                ratio = max(0.0, min(1.0, (dist_from_top - cursor) / row_h))
+                return block_idx, ratio
+            cursor += row_h + spacing
+        return max(0, len(self._blocks) - 1), 0.0
+
+    def get_reading_position(self) -> Tuple[int, float]:
+        """Return ``(block_index, progress_0_to_1)`` representing the user's current position."""
+        if self._rv is None or not self._blocks:
+            return 0, 0.0
+        dist_from_top, scrollable = self._current_dist_from_top()
+        progress = 0.0 if scrollable <= 0.0 else max(0.0, min(1.0, dist_from_top / scrollable))
+        block_idx, _ = self._current_anchor()
+        return block_idx, progress
+
+    def _set_scroll_dist_from_top(self, dist_from_top: float) -> None:
+        rv = self._rv
+        if rv is None or rv.height <= 0:
             return
-        scroll = self._scroll
-        scroll_content = scroll.children[0] if (scroll is not None and scroll.children) else self._body_wrap
-        eff = getattr(scroll, "effect_y", None) if scroll is not None else None
-        old_vel = float(getattr(eff, "velocity", 0.0) or 0.0) if eff is not None else 0.0
-        dist_from_top = 0.0
-        was_scrolled = False
-        had_bottom_overscroll = False
-
-        self._appending_blocks = True
+        total_h = self._total_content_height()
+        scrollable = max(0.0, total_h - float(rv.height))
+        self._restoring_scroll = True
         try:
-            if (
-                preserve_scroll
-                and scroll is not None
-                and scroll_content is not None
-                and scroll_content.height > scroll.height > 0
-            ):
-                old_scrollable = float(scroll_content.height) - float(scroll.height)
-                cur_sy = float(scroll.scroll_y)
-                had_bottom_overscroll = (cur_sy < 0.0) or (
-                    eff is not None and float(getattr(eff, "overscroll", 0.0) or 0.0) > 0.5
-                )
-                dist_from_top = max(0.0, (1.0 - cur_sy) * old_scrollable)
-                if had_bottom_overscroll:
-                    scroll.scroll_y = 0.0
-                was_scrolled = dist_from_top > 1.0 or had_bottom_overscroll
-
-            if self._loading_lbl is not None and self._loading_lbl.parent is self._body_wrap:
-                self._body_wrap.remove_widget(self._loading_lbl)
-
-            target_w = self._content_width()
-            for kind, text in chunk:
-                lbl = self._make_block_label(kind, text, width=target_w)
-                if measure_now:
-                    lbl.texture_update()
-                    lbl._fit()
-                self._body_wrap.add_widget(lbl)
-                self._body_labels.append(lbl)
-                if self._body_lbl is None and kind == "text":
-                    self._body_lbl = lbl
-
-            if self._pending_blocks:
-                if self._loading_lbl is None:
-                    self._loading_lbl = FlowLabel(
-                        text="Devamı kaydırdıkça yüklenir…",
-                        font_size="12sp",
-                        color=C_MUTED,
-                        width=target_w,
-                        text_size=(target_w, None),
-                    )
-                    self._loading_lbl.halign = "center"
-                if measure_now:
-                    self._loading_lbl.texture_update()
-                    self._loading_lbl._fit()
-                self._body_wrap.add_widget(self._loading_lbl)
+            if scrollable <= 0.0:
+                new_y = 1.0
             else:
-                self._loading_lbl = None
-
-            if measure_now and self._body_wrap.width > dp(120):
-                try:
-                    self._body_wrap.do_layout()
-                    if scroll_content is not None and scroll_content is not self._body_wrap:
-                        scroll_content.do_layout()
-                except Exception:
-                    pass
-
-            if preserve_scroll and scroll is not None and scroll_content is not None:
-                new_scrollable = float(scroll_content.height) - float(scroll.height)
-                if new_scrollable > 0:
-                    clamped_dist = min(new_scrollable, dist_from_top)
-                    new_y = 1.0 if not was_scrolled else max(
-                        0.0, min(1.0, 1.0 - (clamped_dist / new_scrollable))
-                    )
-                    if eff is not None:
-                        eff.min = 0
-                        eff.max = -new_scrollable
-                        eff.overscroll = 0
-                        eff.value = -new_scrollable * new_y
-                    scroll.scroll_y = new_y
-                    if eff is not None:
-                        new_vel = 0.0 if (had_bottom_overscroll and old_vel < 0.0) else old_vel
-                        eff.velocity = new_vel
-                        min_vel = float(getattr(eff, "min_velocity", 0.5) or 0.5)
-                        if abs(new_vel) > min_vel and hasattr(eff, "trigger_velocity_update"):
-                            eff.trigger_velocity_update()
-                    try:
-                        scroll.update_from_scroll()
-                    except Exception:
-                        pass
+                clamped = max(0.0, min(scrollable, float(dist_from_top)))
+                new_y = max(0.0, min(1.0, 1.0 - (clamped / scrollable)))
+            eff = getattr(rv, "effect_y", None)
+            if eff is not None:
+                eff.velocity = 0.0
+                eff.overscroll = 0.0
+                if scrollable > 0.0:
+                    eff.min = 0
+                    eff.max = -scrollable
+                    eff.value = -scrollable * new_y
+            rv.scroll_y = new_y
+            try:
+                rv.update_from_scroll()
+            except Exception:
+                pass
         finally:
-            self._appending_blocks = False
+            self._restoring_scroll = False
 
-    def _should_load_more(self) -> bool:
-        if self._popup is None or self._is_loading or not self._pending_blocks or self._scroll is None:
-            return False
-        scroll = self._scroll
-        if scroll.height <= 0:
-            return False
-        content = scroll.children[0] if scroll.children else self._body_wrap
-        if content is None:
-            return False
-        scrollable = float(content.height) - float(scroll.height)
-        if scrollable <= 0:
-            return True
-        remaining_below = max(0.0, float(scroll.scroll_y) * scrollable)
-        threshold = max(float(dp(800)), float(scroll.height) * _PREFETCH_VIEWPORT_MULTIPLIER)
-        return remaining_below < threshold
-
-    def _on_scroll_y(self, *args):
-        if self._appending_blocks:
+    def _scroll_to_saved_position(self, saved_position: Optional[Dict[str, object]]) -> None:
+        if not saved_position or self._rv is None or not self._rv.data:
+            self._set_scroll_dist_from_top(0.0)
             return
-        if self._should_load_more():
-            self._maybe_load_more()
-
-    def _maybe_load_more(self):
-        if self._scroll_load_ev is not None or not self._should_load_more():
+        block_idx = max(0, int(saved_position.get("block_index") or 0))
+        progress = max(0.0, min(1.0, float(saved_position.get("progress") or 0.0)))
+        if block_idx <= 0 and progress <= 0.005:
+            self._set_scroll_dist_from_top(0.0)
             return
-        gen = self._render_generation
-        self._scroll_load_ev = Clock.schedule_once(
-            lambda dt, expected_gen=gen: self._load_next_lazy_batch(expected_gen),
-            0,
-        )
+        data_idx = min(len(self._rv.data) - 1, block_idx + 1)  # +1 for header row
+        target_dist = self._row_top_offset(data_idx)
+        if block_idx == 0 and progress > 0.005:
+            total_h = self._total_content_height()
+            scrollable = max(0.0, total_h - float(self._rv.height or 0.0))
+            target_dist = progress * scrollable
+        self._set_scroll_dist_from_top(target_dist)
 
-    def _load_next_lazy_batch(self, expected_gen: int):
-        self._scroll_load_ev = None
-        if expected_gen != self._render_generation or self._popup is None or self._is_loading or not self._pending_blocks:
+    def _on_row_measured(self, data_index: int, real_height: float) -> None:
+        if self._rv is None or self._is_loading:
+            return
+        if data_index < 0 or data_index >= len(self._rv.data):
+            return
+        self._pending_height_updates[data_index] = float(real_height)
+        if self._measure_ev is None:
+            gen = self._render_generation
+            self._measure_ev = Clock.schedule_once(
+                lambda dt, expected_gen=gen: self._flush_measured_heights(expected_gen),
+                0.03,
+            )
+
+    def _flush_measured_heights(self, expected_gen: int) -> None:
+        self._measure_ev = None
+        if expected_gen != self._render_generation or self._rv is None or not self._pending_height_updates:
+            self._pending_height_updates.clear()
             return
         if self._is_touch_active():
-            self._scroll_load_ev = Clock.schedule_once(
-                lambda dt, g=expected_gen: self._load_next_lazy_batch(g),
-                0.04,
+            self._measure_ev = Clock.schedule_once(
+                lambda dt, g=expected_gen: self._flush_measured_heights(g),
+                0.05,
             )
             return
-        chunk = self._pending_blocks[:_LAZY_BLOCK_BATCH]
-        self._pending_blocks = self._pending_blocks[_LAZY_BLOCK_BATCH:]
-        self._append_blocks_preserve_scroll(chunk, preserve_scroll=True, measure_now=True)
-        if self._should_load_more():
-            self._scroll_load_ev = Clock.schedule_once(
-                lambda dt, g=expected_gen: self._load_next_lazy_batch(g),
-                0.016,
-            )
-        elif self._pending_blocks:
-            self._schedule_idle_trickle(expected_gen)
+        updates = dict(self._pending_height_updates)
+        self._pending_height_updates.clear()
 
-    def _schedule_idle_trickle(self, expected_gen: int):
-        if self._idle_ev is not None or not self._pending_blocks:
+        rv = self._rv
+        dist_before, scrollable_before = self._current_dist_from_top()
+        delta_above = 0.0
+        changed = False
+        spacing = float(dp(_ROW_SPACING_DP))
+        cursor = float(dp(18))
+
+        for i, item in enumerate(rv.data):
+            old_h = float(item.get("height") or 0.0)
+            if i in updates:
+                new_h = updates[i]
+                if abs(new_h - old_h) >= 3.0:
+                    if cursor + old_h <= dist_before + 1.0:
+                        delta_above += (new_h - old_h)
+                    item["height"] = new_h
+                    changed = True
+            cursor += old_h + spacing
+
+        if not changed:
             return
 
-        def _tick(dt, gen=expected_gen):
-            self._idle_ev = None
-            if gen != self._render_generation or self._popup is None or self._is_loading or not self._pending_blocks:
-                return
-            eff = getattr(self._scroll, "effect_y", None) if self._scroll is not None else None
-            vel = abs(float(getattr(eff, "velocity", 0.0) or 0.0)) if eff is not None else 0.0
-            if self._is_touch_active() or vel >= 50.0:
-                self._schedule_idle_trickle(gen)
-                return
-            chunk = self._pending_blocks[:1]
-            self._pending_blocks = self._pending_blocks[1:]
-            self._append_blocks_preserve_scroll(chunk, preserve_scroll=True, measure_now=True)
-            if self._pending_blocks:
-                self._schedule_idle_trickle(gen)
+        eff = getattr(rv, "effect_y", None)
+        old_vel = float(getattr(eff, "velocity", 0.0) or 0.0) if eff is not None else 0.0
+        rv.refresh_from_layout()
+        if scrollable_before > 0.0 and abs(delta_above) > 0.5:
+            new_dist = max(0.0, dist_before + delta_above)
+            self._set_scroll_dist_from_top(new_dist)
+            if eff is not None and abs(old_vel) > 0.5:
+                eff.velocity = old_vel
 
-        self._idle_ev = Clock.schedule_once(_tick, _IDLE_TRICKLE_INTERVAL_S)
+    def _on_scroll_y(self, *args):
+        if self._restoring_scroll or self._is_loading or self._state is None:
+            return
+        if self._pos_save_ev is not None:
+            self._pos_save_ev.cancel()
+        gen = self._render_generation
+        self._pos_save_ev = Clock.schedule_once(
+            lambda dt, expected_gen=gen: self._debounced_save_position(expected_gen),
+            _POSITION_SAVE_DELAY_S,
+        )
+
+    def _debounced_save_position(self, expected_gen: int) -> None:
+        self._pos_save_ev = None
+        if expected_gen != self._render_generation or self._popup is None:
+            return
+        self.save_current_position()
 
     def _sync_read_button(self):
         if self._btn_read_mark is None:
@@ -414,32 +610,51 @@ class ChapterReaderModal:
         self._btn_read_mark.btn_color = C_SUCCESS if self._is_read else C_SURFACE_CONTAINER
 
     def _step_font(self, delta: int):
-        self._font_size = max(12, min(24, self._font_size + delta))
+        new_size = max(12, min(24, self._font_size + delta))
+        if new_size == self._font_size:
+            return
+        self._font_size = new_size
         if callable(self._on_font_size_changed):
             self._on_font_size_changed(self._font_size)
-        fs = f"{self._font_size}sp"
-        if self._font_ev is not None:
-            self._font_ev.cancel()
-            self._font_ev = None
-        labels = list(self._body_labels)
-        for lbl in labels[:_FONT_STEP_SYNC_COUNT]:
-            lbl.font_size = fs
-        rest = labels[_FONT_STEP_SYNC_COUNT:]
-        if not rest:
+        if self._rv is None or not self._rv.data:
             return
-        gen = self._render_generation
 
-        def _update_rest(dt, idx=0):
-            self._font_ev = None
-            if gen != self._render_generation or self._popup is None:
-                return
-            end = min(idx + 4, len(rest))
-            for lbl in rest[idx:end]:
-                lbl.font_size = fs
-            if end < len(rest):
-                self._font_ev = Clock.schedule_once(lambda _dt, nxt=end: _update_rest(_dt, nxt), 0.015)
+        anchor_block, intra_ratio = self._current_anchor()
+        self._pending_height_updates.clear()
+        width = self._content_width()
+        fs = self._font_size
+        for item in self._rv.data:
+            item["font_size"] = fs
+            item["content_width"] = width
+            item["height"] = _estimate_block_height(
+                str(item.get("kind") or "text"),
+                str(item.get("text") or ""),
+                width,
+                fs,
+            )
+        self._rv.refresh_from_data()
+        data_idx = min(len(self._rv.data) - 1, anchor_block + 1)
+        row_h = float(self._rv.data[data_idx].get("height") or 0.0)
+        target_dist = self._row_top_offset(data_idx) + intra_ratio * row_h
+        self._set_scroll_dist_from_top(target_dist)
 
-        self._font_ev = Clock.schedule_once(_update_rest, 0.015)
+    def _on_rv_width(self, instance, width):
+        if self._rv is None or not self._rv.data or width <= dp(120):
+            return
+        new_w = max(dp(180), float(width) - dp(_BODY_PAD_X_DP * 2))
+        first_w = float(self._rv.data[0].get("content_width") or 0.0)
+        if abs(new_w - first_w) < 4.0:
+            return
+        fs = self._font_size
+        for item in self._rv.data:
+            item["content_width"] = new_w
+            item["height"] = _estimate_block_height(
+                str(item.get("kind") or "text"),
+                str(item.get("text") or ""),
+                new_w,
+                fs,
+            )
+        self._rv.refresh_from_data()
 
     def _ensure_popup(self):
         if self._popup is not None:
@@ -526,58 +741,26 @@ class ChapterReaderModal:
         root.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
 
         body_host = FloatLayout(size_hint=(1, 1))
-        scroll = style_scrollview(ScrollView(
+        rv = style_scrollview(RecycleView(
             do_scroll_x=False,
             scroll_type=["content", "bars"],
             size_hint=(1, 1),
             pos_hint={"x": 0, "y": 0},
         ))
-        scroll_inner = BoxLayout(
+        rv.viewclass = ReaderBlockRow
+        rv_layout = RecycleBoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=dp(14),
-            padding=[dp(20), dp(18), dp(20), dp(32)],
+            default_size=(None, None),
+            default_size_hint=(1, None),
+            spacing=dp(_ROW_SPACING_DP),
+            padding=[dp(_BODY_PAD_X_DP), dp(18), dp(_BODY_PAD_X_DP), dp(32)],
         )
-        scroll_inner.bind(minimum_height=scroll_inner.setter("height"))
-
-        meta_hdr = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(6))
-        meta_hdr.bind(minimum_height=meta_hdr.setter("height"))
-        self._sub_lbl = Label(
-            text="",
-            font_size="11sp",
-            bold=True,
-            color=C_PRIMARY,
-            size_hint_y=None,
-            height=sp(18),
-            halign="left",
-            valign="middle",
-            shorten=True,
-            shorten_from="right",
-            markup=False,
-        )
-        self._sub_lbl.bind(size=lambda w, v: setattr(w, "text_size", v))
-        self._title_lbl = FlowLabel(
-            text="",
-            font_size="19sp",
-            bold=True,
-            color=C_TEXT,
-            width=max(dp(200), float(getattr(Window, "width", 0) or 0) - dp(40)),
-        )
-        meta_hdr.add_widget(self._sub_lbl)
-        meta_hdr.add_widget(self._title_lbl)
-        meta_hdr.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
-        scroll_inner.add_widget(meta_hdr)
-
-        body_wrap = BoxLayout(
-            orientation="vertical",
-            size_hint_y=None,
-            spacing=dp(14),
-        )
-        body_wrap.bind(minimum_height=body_wrap.setter("height"))
-        scroll_inner.add_widget(body_wrap)
-        scroll.add_widget(scroll_inner)
-        scroll.bind(scroll_y=self._on_scroll_y)
-        body_host.add_widget(scroll)
+        rv_layout.bind(minimum_height=rv_layout.setter("height"))
+        rv.add_widget(rv_layout)
+        rv.bind(scroll_y=self._on_scroll_y)
+        rv.bind(width=self._on_rv_width)
+        body_host.add_widget(rv)
 
         overlay = CardBox(
             orientation="vertical",
@@ -610,7 +793,7 @@ class ChapterReaderModal:
         loading_sub.halign = "center"
         loading_bar = SmoothProgressBar(
             max_val=100.0,
-            val=22.0,
+            val=28.0,
             size_hint=(None, None),
             size=(dp(200), dp(6)),
             pos_hint={"center_x": 0.5},
@@ -622,8 +805,8 @@ class ChapterReaderModal:
         overlay.add_widget(Widget())
 
         self._body_host = body_host
-        self._scroll = scroll
-        self._body_wrap = body_wrap
+        self._rv = rv
+        self._rv_layout = rv_layout
         self._loading_overlay = overlay
         self._loading_title_lbl = loading_title
         self._loading_bar = loading_bar
@@ -666,10 +849,13 @@ class ChapterReaderModal:
             text="Sonraki ›", font_size="12sp", btn_color=C_PRIMARY_CONTAINER,
             size_hint_y=None, height=dp(48), radius_val=dp(20), visual_inset=dp(4),
         )
-        self._btn_next.bind(on_release=lambda *_: (
-            self._on_next_chapter(self._state)
-            if (self._state is not None and callable(self._on_next_chapter)) else None
-        ))
+
+        def _next_pressed(*_):
+            if self._state is not None and callable(self._on_next_chapter):
+                self.save_current_position()
+                self._on_next_chapter(self._state)
+
+        self._btn_next.bind(on_release=_next_pressed)
 
         footer.add_widget(self._btn_read_mark)
         footer.add_widget(self._btn_epub)
@@ -678,11 +864,12 @@ class ChapterReaderModal:
         popup.add_widget(root)
 
         def closed(*args):
+            self.save_current_position()
             self._cancel_pending_jobs()
             if self._popup is popup:
                 self._popup = None
                 self._reset_view_refs()
-            cancel_widget_animations(scroll)
+            cancel_widget_animations(rv)
 
         popup.bind(on_dismiss=closed)
         self._popup = popup
@@ -691,28 +878,23 @@ class ChapterReaderModal:
             try:
                 popup.size = Window.size
                 popup.do_layout()
-                scroll.update_from_scroll()
-                scroll_inner.do_layout()
             except Exception:
                 pass
 
     def open_loading(self, *, header_loc: str = "", title: str = "", subtitle: str = "") -> int:
-        """Open the reader shell immediately with a non-blocking loading overlay."""
+        """Open the reader shell immediately with a lightweight loading overlay."""
+        self.save_current_position()
         self._cancel_pending_jobs()
         self._ensure_popup()
         self._state = None
         self._is_read = False
+        self._blocks = []
+        self._header_title = title or ""
+        self._header_subtitle = subtitle or ""
         if self._header_loc_lbl is not None:
             self._header_loc_lbl.text = header_loc or ""
-        if self._title_lbl is not None:
-            self._title_lbl.text = title or ""
-        if self._sub_lbl is not None:
-            self._sub_lbl.text = subtitle or ""
-        if self._body_wrap is not None:
-            self._body_wrap.clear_widgets()
-        self._body_labels = []
-        self._body_lbl = None
-        self._loading_lbl = None
+        if self._rv is not None:
+            self._rv.data = []
         if self._btn_read_mark is not None:
             self._btn_read_mark.disabled = True
         if self._btn_epub is not None:
@@ -730,9 +912,12 @@ class ChapterReaderModal:
         has_next: bool = False,
         prechunked_blocks=None,
         expected_generation: Optional[int] = None,
+        saved_position: Optional[Dict[str, object]] = None,
     ):
         if expected_generation is not None and expected_generation != self._render_generation:
             return
+        if self._state is not None and self._state.chapter_id != state.chapter_id:
+            self.save_current_position()
         was_loading = self._is_loading and self._popup is not None
         self._cancel_pending_jobs()
         gen = self._render_generation
@@ -740,15 +925,14 @@ class ChapterReaderModal:
 
         self._state = state
         self._is_read = bool(is_read)
+        self._last_saved_key = None
         src = "WCT" if state.source_type == "wct" else "Syosetu"
         key_txt = state.chapter_key or state.chapter_id
         title = state.translated_chapter_title or state.chapter_title or state.chapter_id
+        self._header_title = title
+        self._header_subtitle = f"BÖLÜM {key_txt} · {src.upper()} ÇEVİRİSİ"
         if self._header_loc_lbl is not None:
             self._header_loc_lbl.text = f"Arc {state.arc_number} · Bölüm {key_txt}"
-        if self._title_lbl is not None:
-            self._title_lbl.text = title
-        if self._sub_lbl is not None:
-            self._sub_lbl.text = f"BÖLÜM {key_txt} · {src.upper()} ÇEVİRİSİ"
 
         self._sync_read_button()
         if self._btn_read_mark is not None:
@@ -758,70 +942,48 @@ class ChapterReaderModal:
         if self._btn_next is not None:
             self._btn_next.disabled = not has_next
 
-        if self._body_wrap is not None:
-            self._body_wrap.clear_widgets()
-        self._body_labels = []
-        self._body_lbl = None
-        self._loading_lbl = None
-
-        blocks = list(prechunked_blocks) if prechunked_blocks is not None else _chunk_reader_blocks(state.translated_paragraphs)
-        initial = blocks[:_INITIAL_BLOCK_BATCH]
-        self._pending_blocks = blocks[_INITIAL_BLOCK_BATCH:]
+        self._blocks = list(prechunked_blocks) if prechunked_blocks is not None else _chunk_reader_blocks(state.translated_paragraphs)
+        if self._rv is not None:
+            self._rv.data = self._build_rv_data()
 
         if was_loading:
             if self._loading_bar is not None:
-                self._loading_bar.val = 75.0
+                self._loading_bar.val = 95.0
 
-            def _step_initial(dt, offset=0, expected_gen=gen):
+            def _reveal(_dt, g=gen, pos=saved_position):
                 self._batch_ev = None
-                if expected_gen != self._render_generation or self._popup is None:
+                if g != self._render_generation or self._popup is None:
                     return
-                part = initial[offset:offset + _INITIAL_FRAME_CHUNK]
-                if part:
-                    self._append_blocks_preserve_scroll(part, preserve_scroll=False, measure_now=True)
-                next_offset = offset + _INITIAL_FRAME_CHUNK
-                if next_offset < len(initial):
-                    if self._loading_bar is not None:
-                        self._loading_bar.val = 90.0
-                    self._batch_ev = Clock.schedule_once(
-                        lambda _dt, nxt=next_offset, g=expected_gen: _step_initial(_dt, nxt, g),
-                        0,
-                    )
-                    return
+                if self._rv is not None:
+                    try:
+                        self._rv.refresh_from_data()
+                    except Exception:
+                        pass
+                self._scroll_to_saved_position(pos)
+                self._set_loading_visible(False)
 
-                def _reveal(_dt, g=expected_gen):
-                    self._batch_ev = None
-                    if g != self._render_generation or self._popup is None:
-                        return
-                    if self._scroll is not None:
-                        self._scroll.scroll_y = 1.0
-                        try:
-                            self._scroll.update_from_scroll()
-                        except Exception:
-                            pass
-                    self._set_loading_visible(False)
-                    if self._should_load_more():
-                        self._maybe_load_more()
-                    elif self._pending_blocks:
-                        self._schedule_idle_trickle(g)
-
-                self._batch_ev = Clock.schedule_once(_reveal, 0)
-
-            self._batch_ev = Clock.schedule_once(lambda dt: _step_initial(dt, 0, gen), 0)
+            self._batch_ev = Clock.schedule_once(_reveal, 0)
             return
 
-        self._append_blocks_preserve_scroll(initial, preserve_scroll=False, measure_now=True)
-        if self._scroll is not None:
-            self._scroll.scroll_y = 1.0
-        self._set_loading_visible(False)
-        if self._pending_blocks:
-            def _initial_prefetch(dt, expected_gen=gen):
-                self._scroll_load_ev = None
-                if expected_gen != self._render_generation:
+        if self._rv is not None:
+            try:
+                self._rv.refresh_from_data()
+                self._rv.do_layout()
+            except Exception:
+                pass
+        self._scroll_to_saved_position(saved_position)
+        if saved_position:
+            def _reapply_saved(_dt, g=gen, pos=saved_position):
+                if g != self._render_generation or self._popup is None:
                     return
-                if self._should_load_more():
-                    self._maybe_load_more()
-                elif self._pending_blocks:
-                    self._schedule_idle_trickle(expected_gen)
+                self._scroll_to_saved_position(pos)
 
-            self._scroll_load_ev = Clock.schedule_once(_initial_prefetch, 0)
+            Clock.schedule_once(_reapply_saved, 0)
+        self._set_loading_visible(False)
+
+
+class _BlockTextProxy:
+    """Lightweight compatibility proxy exposing ``.text`` before RecycleView instantiates row views."""
+
+    def __init__(self, text: str):
+        self.text = text

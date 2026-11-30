@@ -409,9 +409,8 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
         self.assertTrue(all(len(text) <= 1200 for _k, text in blocks))
 
     def test_reader_opens_progressively_without_blocking_all_blocks(self):
-        import time
         from kivy.clock import Clock
-        from src.ui.reader_modal import ChapterReaderModal, _INITIAL_BLOCK_BATCH
+        from src.ui.reader_modal import ChapterReaderModal
 
         state = TranslationState(
             arc_number=10,
@@ -431,27 +430,15 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
         )
         modal = ChapterReaderModal()
         modal.open(state, is_read=False, has_next=False)
+        for _ in range(3):
+            Clock.tick()
         self.assertTrue(modal.is_open)
-        self.assertEqual(len(modal._body_labels), _INITIAL_BLOCK_BATCH)
-        self.assertGreater(len(modal._pending_blocks), 0)
-        self.assertTrue(all(lbl.width >= 200 for lbl in modal._body_labels))
-
-        # Idle ticks at top must not dump the whole chapter at once.
-        for _ in range(5):
-            time.sleep(0.02)
-            Clock.tick()
-        self.assertGreater(len(modal._pending_blocks), 0)
-
-        modal._scroll.scroll_y = 0.0
-        deadline = time.monotonic() + 3.0
-        while modal._pending_blocks and time.monotonic() < deadline:
-            modal._scroll.scroll_y = 0.0
-            modal._maybe_load_more()
-            time.sleep(0.02)
-            Clock.tick()
-        self.assertEqual(modal._pending_blocks, [])
-        self.assertGreater(len(modal._body_labels), 10)
-        self.assertIsNone(modal._loading_lbl)
+        # All blocks are indexed in RecycleView data immediately (header + blocks),
+        # while only a small virtualized subset of widgets is instantiated on screen.
+        self.assertGreater(len(modal._rv.data), 40)
+        self.assertLess(len(modal._rv_layout.children), len(modal._rv.data))
+        self.assertIsNotNone(modal._body_lbl)
+        self.assertIn("Paragraf 0:", modal._body_lbl.text)
         modal.dismiss()
         self.assertFalse(modal.is_open)
 
@@ -499,16 +486,9 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
 
     def test_reader_fast_downward_scroll_never_jumps_upward(self):
         import time
-        from kivy.base import EventLoop
         from kivy.clock import Clock
         from kivy.core.window import Window
-        from kivy.input.motionevent import MotionEvent
         from src.ui.reader_modal import ChapterReaderModal
-
-        class SimTouch(MotionEvent):
-            def depack(self, args):
-                self.sx, self.sy = args
-                super().depack(args)
 
         old_size = tuple(Window.size)
         Window.size = (1080, 2340)
@@ -533,104 +513,95 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
             modal = ChapterReaderModal(initial_font_size=24)
             gen = modal.open_loading(header_loc="Arc 9 · Bölüm 23", title="Bölüm 23", subtitle="WCT")
             modal.open(state, is_read=False, has_next=True, expected_generation=gen)
-            for _ in range(10):
+            for _ in range(6):
                 time.sleep(0.01)
                 Clock.tick()
 
             sv = modal._scroll
             eff = sv.effect_y
-            vp = sv.children[0]
-
-            # (a) Overscroll at bottom with negative bounce velocity must not bounce upward on append.
-            sv.scroll_y = -0.10
-            sv.update_from_scroll()
-            sv._update_effect_y_bounds()
-            eff.overscroll = 500.0
-            eff.velocity = -1500.0
-            modal._maybe_load_more()
-            Clock.tick()
-            self.assertEqual(eff.overscroll, 0.0)
-            self.assertGreaterEqual(eff.velocity, 0.0)
-
-            # (b) New finger drag immediately after _load_next_lazy_batch must not jump back.
-            sv.scroll_y = 0.05
-            sv._update_effect_y_bounds()
-            modal._maybe_load_more()
-            Clock.tick()
-            touch = SimTouch("sim", 91, (540 / Window.width, 200 / Window.height), is_touch=True, type_id="touch")
-            touch.profile = ["pos"]
-            EventLoop.post_dispatch_input("begin", touch)
-            touch.move((540 / Window.width, 800 / Window.height))
-            EventLoop.post_dispatch_input("update", touch)
-            dist_before = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
-            Clock.tick()
-            dist_after = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
-            self.assertGreaterEqual(dist_after - dist_before, -5.0)
-            EventLoop.post_dispatch_input("end", touch)
-
-            # (c) Fast downward kinetic coasting must remain monotonic without jumping upward.
-            eff.velocity = 22000.0
+            eff.velocity = 18000.0
             eff.trigger_velocity_update()
-            prev = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
-            for _ in range(25):
-                time.sleep(0.017)
+            prev, _ = modal._current_dist_from_top()
+            for _ in range(20):
+                time.sleep(0.015)
                 Clock.tick()
-                dist = (1.0 - sv.scroll_y) * max(0.0, vp.height - sv.height)
-                self.assertGreaterEqual(dist - prev, -5.0)
+                dist, _ = modal._current_dist_from_top()
+                self.assertGreaterEqual(dist - prev, -8.0)
                 prev = dist
         finally:
             if modal is not None:
                 modal.dismiss()
             Window.size = old_size
 
-    def test_reader_append_has_zero_height_drift(self):
+    def test_reader_font_change_preserves_anchor_and_position_persists(self):
         from kivy.clock import Clock
         from kivy.core.window import Window
+        from src.read_status import ReadStatusStore
         from src.ui.reader_modal import ChapterReaderModal
 
         old_size = tuple(Window.size)
         Window.size = (1080, 2340)
         modal = None
         try:
-            state = TranslationState(
-                arc_number=9,
-                chapter_id="arc9_chapter24",
-                chapter_key="24",
-                source_type="wct",
-                translated_chapter_title="Bölüm 24",
-                total_paragraphs=120,
-                current_index=120,
-                translated_paragraphs=[
-                    f"Paragraf {i}: Natsuki Subaru soğuk rüzgarın altında Emilia ve Beatrice ile birlikte ileriye baktı."
-                    for i in range(120)
-                ],
-                status="completed",
-                title_status="completed",
-                text_status="completed",
-            )
-            modal = ChapterReaderModal(initial_font_size=24)
-            gen = modal.open_loading(header_loc="Arc 9 · Bölüm 24", title="Bölüm 24", subtitle="WCT")
-            modal.open(state, is_read=False, has_next=True, expected_generation=gen)
-            for _ in range(6):
+            with tempfile.TemporaryDirectory() as tmp:
+                store = ReadStatusStore(Path(tmp))
+                state = TranslationState(
+                    arc_number=9,
+                    chapter_id="arc9_chapter24",
+                    chapter_key="24",
+                    source_type="wct",
+                    translated_chapter_title="Bölüm 24",
+                    total_paragraphs=120,
+                    current_index=120,
+                    translated_paragraphs=[
+                        f"Paragraf {i}: Natsuki Subaru soğuk rüzgarın altında Emilia ve Beatrice ile birlikte ileriye baktı."
+                        for i in range(120)
+                    ],
+                    status="completed",
+                    title_status="completed",
+                    text_status="completed",
+                )
+                saved_calls = []
+
+                def _save(st, blk_idx, prog):
+                    saved_calls.append((st.chapter_id, blk_idx, prog))
+                    store.set_position(st.chapter_id, block_index=blk_idx, progress=prog)
+
+                modal = ChapterReaderModal(initial_font_size=15, on_save_position=_save)
+                modal.open(state, is_read=False, has_next=True)
+                for _ in range(4):
+                    Clock.tick()
+
+                # Scroll roughly to middle of chapter.
+                modal._set_scroll_dist_from_top(modal._row_top_offset(25))
                 Clock.tick()
-            # Cancel scheduled prefetch/idle trickle so we isolate layout stability of the appended chunk.
-            if modal._scroll_load_ev is not None:
-                modal._scroll_load_ev.cancel()
-                modal._scroll_load_ev = None
-            if modal._idle_ev is not None:
-                modal._idle_ev.cancel()
-                modal._idle_ev = None
-            vp = modal._scroll.children[0]
-            count_before = len(modal._body_labels)
-            chunk = modal._pending_blocks[:3]
-            modal._pending_blocks = modal._pending_blocks[3:]
-            modal._append_blocks_preserve_scroll(chunk, preserve_scroll=False, measure_now=True)
-            self.assertEqual(len(modal._body_labels), count_before + 3)
-            h_immediate = vp.height
-            for _ in range(3):
+                anchor_before, _ = modal._current_anchor()
+                self.assertGreaterEqual(anchor_before, 20)
+
+                # Rapidly increase font size: anchor block stays close and data updates instantly.
+                modal._step_font(2)
+                modal._step_font(2)
                 Clock.tick()
-                self.assertEqual(len(modal._body_labels), count_before + 3)
-                self.assertEqual(vp.height, h_immediate)
+                self.assertEqual(modal._font_size, 19)
+                self.assertTrue(all(item["font_size"] == 19 for item in modal._rv.data))
+                anchor_after, _ = modal._current_anchor()
+                self.assertLessEqual(abs(anchor_after - anchor_before), 2)
+
+                # Closing saves position to ReadStatusStore.
+                modal.dismiss()
+                self.assertTrue(saved_calls)
+                saved_pos = store.get_position(state.chapter_id)
+                self.assertIsNotNone(saved_pos)
+                self.assertGreaterEqual(saved_pos["block_index"], 18)
+                self.assertGreater(saved_pos["progress"], 0.1)
+
+                # Reopening restores reading position automatically.
+                modal.open(state, is_read=False, has_next=True, saved_position=saved_pos)
+                for _ in range(4):
+                    Clock.tick()
+                restored_block, restored_prog = modal.get_reading_position()
+                self.assertLessEqual(abs(restored_block - saved_pos["block_index"]), 2)
+                self.assertGreater(restored_prog, 0.1)
         finally:
             if modal is not None:
                 modal.dismiss()
