@@ -436,7 +436,9 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
         # All blocks are indexed in RecycleView data immediately (header + blocks),
         # while only a small virtualized subset of widgets is instantiated on screen.
         self.assertGreater(len(modal._rv.data), 40)
+        self.assertGreater(len(modal._rv_layout.children), 0)
         self.assertLess(len(modal._rv_layout.children), len(modal._rv.data))
+        self.assertTrue(any(getattr(c, "_body_lbl", None) is not None and bool(c._body_lbl.text) for c in modal._rv_layout.children))
         self.assertIsNotNone(modal._body_lbl)
         self.assertIn("Paragraf 0:", modal._body_lbl.text)
         modal.dismiss()

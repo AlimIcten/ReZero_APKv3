@@ -3,7 +3,7 @@ EMT (Emilia-tan) Translator
 Re:Zero Web Novel Çoklu Kaynak (WCT EN / Syosetu JP) Türkçe Çeviri Aracı
 """
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 __author__ = "EMT Project"
 
 from .config import Config, get_config

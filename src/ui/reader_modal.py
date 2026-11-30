@@ -92,18 +92,18 @@ def _estimate_block_height(kind: str, text: str, content_width: float, font_size
         return float(sp(18) + dp(8) + lines * title_px * 1.32 + dp(18))
 
     font_px = float(sp(max(12, min(24, int(font_size_sp)))))
-    line_px = font_px * _LINE_HEIGHT
+    line_px = font_px * (_LINE_HEIGHT + 0.08)
     if kind == "sep":
-        return max(float(dp(28)), line_px + float(dp(10)))
+        return max(float(dp(28)), line_px + float(dp(12)))
 
-    chars_per_line = max(14.0, width / max(1.0, font_px * 0.53))
+    chars_per_line = max(12.0, width / max(1.0, font_px * 0.58))
     total_lines = 0
     for para in str(text or "").split("\n"):
         if not para:
             total_lines += 1
         else:
             total_lines += max(1, math.ceil(len(para) / chars_per_line))
-    return max(float(dp(26)), total_lines * line_px + float(dp(4)))
+    return max(float(dp(28)), total_lines * line_px + float(dp(12)))
 
 
 class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
@@ -137,7 +137,6 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
             text="",
             font_size="15sp",
             color=C_TEXT,
-            size_hint_y=None,
         )
         self._body_lbl.line_height = _LINE_HEIGHT
         self._body_lbl.bind(texture_size=self._on_texture_size)
@@ -208,10 +207,10 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
         if th <= 0.0:
             return
         if self._kind == "header":
-            real_h = max(float(dp(48)), float(sp(18)) + th + float(dp(1)) + float(dp(24)))
+            real_h = max(float(dp(48)), float(sp(18)) + th + float(dp(1)) + float(dp(28)))
         else:
-            real_h = max(float(dp(24)), th + float(dp(4)))
-        if abs(real_h - self._last_reported_h) >= 3.0 and callable(self._on_measured):
+            real_h = max(float(dp(28)), th + float(dp(10)))
+        if abs(real_h - self._last_reported_h) >= 2.0 and callable(self._on_measured):
             self._last_reported_h = real_h
             self._on_measured(self._row_index, real_h)
 
@@ -579,7 +578,18 @@ class ChapterReaderModal:
 
         eff = getattr(rv, "effect_y", None)
         old_vel = float(getattr(eff, "velocity", 0.0) or 0.0) if eff is not None else 0.0
-        rv.refresh_from_layout()
+        # Sync updated heights into RecycleBoxLayout.view_opts so rows never overlap.
+        lm = self._rv_layout
+        view_opts = getattr(lm, "view_opts", None) if lm is not None else None
+        if isinstance(view_opts, list):
+            for idx, new_h in updates.items():
+                if 0 <= idx < len(view_opts):
+                    opt = view_opts[idx]
+                    opt["height"] = new_h
+                    attrs = opt.get("attrs")
+                    if isinstance(attrs, dict):
+                        attrs["height"] = new_h
+        rv.refresh_from_data()
         if scrollable_before > 0.0 and abs(delta_above) > 0.5:
             new_dist = max(0.0, dist_before + delta_above)
             self._set_scroll_dist_from_top(new_dist)
@@ -747,7 +757,6 @@ class ChapterReaderModal:
             size_hint=(1, 1),
             pos_hint={"x": 0, "y": 0},
         ))
-        rv.viewclass = ReaderBlockRow
         rv_layout = RecycleBoxLayout(
             orientation="vertical",
             size_hint_y=None,
@@ -758,6 +767,7 @@ class ChapterReaderModal:
         )
         rv_layout.bind(minimum_height=rv_layout.setter("height"))
         rv.add_widget(rv_layout)
+        rv.viewclass = ReaderBlockRow
         rv.bind(scroll_y=self._on_scroll_y)
         rv.bind(width=self._on_rv_width)
         body_host.add_widget(rv)
