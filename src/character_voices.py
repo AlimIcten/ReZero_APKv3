@@ -120,6 +120,41 @@ CHARACTER_VOICE_PROFILES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (
         ("Meili", "メィリィ"),
         "Meili: Çocuksu, hafif uzatmalı ve şakacı ama ürpertici tınılı konuşma.",
     ),
+    (
+        "Shaula",
+        ("Shaula", "シャウラ"),
+        "Shaula: Aşırı enerjik, samimi ve argo tınılı konuşma; Subaru'ya 'Usta' (Master) diye hitap eder.",
+    ),
+    (
+        "Wilhelm",
+        ("Wilhelm", "ヴィルヘルム"),
+        "Wilhelm: Ağırbaşlı, saygılı, vakur yaşlı kılıç ustası dili.",
+    ),
+    (
+        "Crusch",
+        ("Crusch", "クルシュ"),
+        "Crusch: Kesin, vakur, komutan edalı ve dürüst soylu üslup.",
+    ),
+    (
+        "Heinkel",
+        ("Heinkel", "ハインケル"),
+        "Heinkel: Alaycı, bıkkın, kaba saba ama yer yer acı gerçekçi konuşma tonu.",
+    ),
+    (
+        "Petelgeuse",
+        ("Petelgeuse", "ペテルギウス"),
+        "Petelgeuse: Fanatik, törensel, coşkulu ve 'çalışkanlık/gayret' vurgulu deli vaiz üslubu.",
+    ),
+    (
+        "Regulus",
+        ("Regulus", "レグルス"),
+        "Regulus: Kendini beğenmiş, uzun ve bencil nutuklar çeken, sürekli 'haklarım' vurgusu yapan kibirli ton.",
+    ),
+    (
+        "Spica",
+        ("Spica", "Louis", "スピカ", "ルイ"),
+        "Spica: Çocuksu, sade, kısa ve içten tepkiler (erken dönem Louis olarak kurnaz/oyuncu).",
+    ),
 )
 
 
