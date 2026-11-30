@@ -311,6 +311,58 @@ class EMTAppLayout(BoxLayout):
         self._global_status_label.bind(size=lambda w, v: setattr(w, 'text_size', v))
         self._global_status_bar.add_widget(self._global_status_label)
         self._global_status_hide_ev = None
+
+        self._app_update_release = None
+        self._app_update_popup = None
+        self._app_update_checking = False
+        self._app_update_downloading = False
+        self._app_update_cancel = threading.Event()
+        self._app_update_banner = CardBox(
+            orientation='horizontal',
+            padding=[dp(12), dp(6)],
+            spacing=dp(8),
+            size_hint_y=None,
+            height=0,
+            opacity=0,
+            bg_color=C_PRIMARY_CONTAINER,
+            radius_val=dp(12),
+        )
+        self._app_update_banner_lbl = Label(
+            text='',
+            font_size='12sp',
+            bold=True,
+            color=C_TEXT,
+            halign='left',
+            valign='middle',
+            shorten=True,
+            shorten_from='right',
+            markup=False,
+        )
+        self._app_update_banner_lbl.bind(size=lambda w, v: setattr(w, 'text_size', v))
+        self._app_update_banner_open_btn = ModernButton(
+            text='İncele',
+            font_size='12sp',
+            btn_color=C_PRIMARY,
+            size_hint=(None, None),
+            size=(dp(76), dp(36)),
+            radius_val=dp(14),
+            pos_hint={'center_y': 0.5},
+        )
+        self._app_update_banner_open_btn.bind(on_release=lambda *_: self._open_pending_app_update_modal())
+        self._app_update_banner_close_btn = ModernButton(
+            text='×',
+            font_size='16sp',
+            btn_color=C_PRIMARY_CONTAINER,
+            size_hint=(None, None),
+            size=(dp(36), dp(36)),
+            radius_val=dp(14),
+            pos_hint={'center_y': 0.5},
+        )
+        self._app_update_banner_close_btn.bind(on_release=lambda *_: self._hide_app_update_banner())
+        self._app_update_banner.add_widget(self._app_update_banner_lbl)
+        self._app_update_banner.add_widget(self._app_update_banner_open_btn)
+        self._app_update_banner.add_widget(self._app_update_banner_close_btn)
+
         self.add_widget(self.sm)
         self.add_widget(self._navigation_bar)
         self._ime_height = 0.0
@@ -332,6 +384,7 @@ class EMTAppLayout(BoxLayout):
             on_toggle_read=self._toggle_state_read_marker,
             on_next_chapter=self._open_next_completed_chapter,
             on_font_size_changed=lambda size: self._save_ui_pref("ui_reader_font_size", int(size)),
+            on_save_position=self._save_reader_position,
         )
         self._restore_ui_preferences()
         self._update_start_button_summary()
@@ -492,6 +545,7 @@ class EMTAppLayout(BoxLayout):
         self._check_first_run_battery_popup()
         self.refresh_smart_resume_banner(auto_fill_initial=True)
         self._maybe_run_periodic_check_on_startup()
+        self._maybe_check_app_update_on_startup()
 
     # ---------------- ÜST BAR & SEKMELER ----------------
 
@@ -1437,10 +1491,22 @@ class EMTAppLayout(BoxLayout):
                 return item
         return None
 
+    def _save_reader_position(self, state: TranslationState, block_index: int, progress: float):
+        try:
+            self.services.get_read_status_store().set_position(
+                state.chapter_id,
+                block_index=block_index,
+                progress=progress,
+            )
+        except Exception:
+            pass
+
     def _open_chapter_reader(self, state: TranslationState):
-        is_read = self.services.get_read_status_store().is_read(state.chapter_id)
+        store = self.services.get_read_status_store()
+        is_read = store.is_read(state.chapter_id)
+        saved_pos = store.get_position(state.chapter_id)
         has_next = self._find_next_completed_summary(state) is not None
-        self._reader_modal.open(state, is_read=is_read, has_next=has_next)
+        self._reader_modal.open(state, is_read=is_read, has_next=has_next, saved_position=saved_pos)
 
     def _open_chapter_reader_async(self, summary):
         src = "WCT" if summary.source_type == "wct" else "Syosetu"
@@ -1474,11 +1540,13 @@ class EMTAppLayout(BoxLayout):
                     self._ui_jobs.schedule(apply_invalid)
                     return
 
-                is_read = self.services.get_read_status_store().is_read(state.chapter_id)
+                store = self.services.get_read_status_store()
+                is_read = store.is_read(state.chapter_id)
+                saved_pos = store.get_position(state.chapter_id)
                 has_next = self._find_next_completed_summary(state) is not None
                 blocks = _chunk_reader_blocks(state.translated_paragraphs)
 
-                def apply_loaded(dt, st=state, rd=is_read, nxt=has_next, blk=blocks, expected_gen=gen):
+                def apply_loaded(dt, st=state, rd=is_read, nxt=has_next, blk=blocks, pos=saved_pos, expected_gen=gen):
                     if not self._ui_alive:
                         return
                     self._reader_modal.open(
@@ -1487,6 +1555,7 @@ class EMTAppLayout(BoxLayout):
                         has_next=nxt,
                         prechunked_blocks=blk,
                         expected_generation=expected_gen,
+                        saved_position=pos,
                     )
 
                 self._ui_jobs.schedule(apply_loaded)
@@ -2400,6 +2469,381 @@ class EMTAppLayout(BoxLayout):
                 self.services.get_logger().debug('Takip kontrol hatası: %s', type(exc).__name__)
         self._ui_jobs.start(_bg_startup_check)
 
+    # ---------------- UYGULAMA SÜRÜM GÜNCELLEMESİ (GITHUB RELEASES) ----------------
+
+    def _set_app_update_status_text(self, text: str, color=None):
+        lbl = getattr(self.settings_screen, "app_update_status_lbl", None)
+        if lbl is not None:
+            lbl.text = text
+            if color is not None:
+                lbl.color = color
+
+    def _show_app_update_banner(self, release):
+        self._app_update_release = release
+        banner = getattr(self, "_app_update_banner", None)
+        if banner is None:
+            return
+        self._app_update_banner_lbl.text = f"Yeni sürüm mevcut: v{release.version}"
+        banner.height = dp(48)
+        banner.opacity = 1.0
+        if banner.parent is None and self.sm in self.children:
+            idx = self.children.index(self.sm) + 1
+            self.add_widget(banner, index=idx)
+
+    def _hide_app_update_banner(self):
+        banner = getattr(self, "_app_update_banner", None)
+        if banner is None:
+            return
+        banner.height = 0
+        banner.opacity = 0.0
+        if banner.parent is self:
+            self.remove_widget(banner)
+
+    def _dismiss_app_update_popup(self, *args):
+        popup = getattr(self, "_app_update_popup", None)
+        self._app_update_popup = None
+        if popup is not None:
+            try:
+                popup.dismiss(animation=False)
+            except Exception:
+                pass
+            cancel_widget_animations(popup)
+
+    def _open_pending_app_update_modal(self):
+        rel = getattr(self, "_app_update_release", None)
+        if rel is not None:
+            self._show_app_update_modal(rel)
+
+    def _show_app_update_modal(self, release):
+        self._dismiss_app_update_popup()
+        self._app_update_release = release
+        from src import __version__
+
+        modal = ModalView(
+            size_hint=(0.92, None),
+            height=min(dp(500), max(dp(340), Window.height * 0.76)),
+            auto_dismiss=True,
+            background="",
+            background_color=(0, 0, 0, 0.72),
+        )
+        card = CardBox(
+            orientation="vertical",
+            bg_color=C_CARD,
+            border_color=C_HAIRLINE,
+            padding=[dp(18), dp(16)],
+            spacing=dp(10),
+            radius_val=dp(20),
+        )
+        title_lbl = FlowLabel(
+            text=f"Yeni Sürüm Mevcut: v{release.version}",
+            font_size="16sp",
+            bold=True,
+            color=C_TEXT,
+        )
+        sub_lbl = FlowLabel(
+            text=f"Mevcut sürüm: v{__version__} → Yeni sürüm: v{release.version}",
+            font_size="12sp",
+            color=C_PRIMARY,
+        )
+        notes_text = (release.body or "Bu sürüm için sürüm notu eklenmemiş.").strip()
+        if len(notes_text) > 3500:
+            notes_text = notes_text[:3500].rstrip() + "…"
+        notes_scroll = style_scrollview(ScrollView(do_scroll_x=False, size_hint=(1, 1)))
+        notes_lbl = FlowLabel(text=notes_text, font_size="12.5sp", color=C_TEXT)
+        notes_lbl.line_height = 1.4
+        notes_scroll.add_widget(notes_lbl)
+
+        prog_bar = SmoothProgressBar(
+            max_val=100.0,
+            val=0.0,
+            size_hint_y=None,
+            height=dp(6),
+            opacity=0.0,
+        )
+        status_lbl = FlowLabel(
+            text=(
+                f"APK boyutu: {release.apk_size / (1024 * 1024):.1f} MB"
+                if release.apk_size > 0 else "GitHub Releases üzerinden indirilebilir."
+            ),
+            font_size="11.5sp",
+            color=C_MUTED,
+        )
+
+        btn_install = ModernButton(
+            text="İndir ve Kur" if release.apk_url else "GitHub'da Aç",
+            font_size="13sp",
+            btn_color=C_PRIMARY,
+            size_hint_y=None,
+            height=dp(48),
+            radius_val=dp(20),
+        )
+        row_secondary = BoxLayout(orientation="horizontal", size_hint_y=None, height=dp(46), spacing=dp(8))
+        btn_browser = ModernButton(
+            text="Tarayıcıda Aç",
+            font_size="12sp",
+            btn_color=C_SURFACE_CONTAINER,
+            size_hint_y=None,
+            height=dp(46),
+            radius_val=dp(18),
+        )
+        btn_skip = ModernButton(
+            text="Bu Sürümü Atla",
+            font_size="12sp",
+            btn_color=C_SURFACE_CONTAINER,
+            size_hint_y=None,
+            height=dp(46),
+            radius_val=dp(18),
+        )
+        row_secondary.add_widget(btn_browser)
+        row_secondary.add_widget(btn_skip)
+
+        btn_later = ModernButton(
+            text="Sonra",
+            font_size="12sp",
+            btn_color=C_CARD,
+            size_hint_y=None,
+            height=dp(42),
+            radius_val=dp(18),
+        )
+
+        def _on_install(*_):
+            if not release.apk_url:
+                ok, msg = self.services.get_background_manager().open_url(release.html_url)
+                status_lbl.text = msg
+                if ok:
+                    self._dismiss_app_update_popup()
+                return
+            self._start_app_update_download(
+                release,
+                status_lbl=status_lbl,
+                prog_bar=prog_bar,
+                btn_install=btn_install,
+            )
+
+        def _on_browser(*_):
+            ok, msg = self.services.get_background_manager().open_url(release.html_url)
+            status_lbl.text = msg
+            if ok:
+                self.update_status(msg, transient=True)
+
+        def _on_skip(*_):
+            try:
+                self.services.get_app_update_manager().dismiss_version(release.version)
+            except Exception:
+                pass
+            self._hide_app_update_banner()
+            self._dismiss_app_update_popup()
+            self.update_status(f"v{release.version} bildirimi atlandı.", transient=True)
+
+        btn_install.bind(on_release=_on_install)
+        btn_browser.bind(on_release=_on_browser)
+        btn_skip.bind(on_release=_on_skip)
+        btn_later.bind(on_release=self._dismiss_app_update_popup)
+
+        card.add_widget(title_lbl)
+        card.add_widget(sub_lbl)
+        card.add_widget(notes_scroll)
+        card.add_widget(prog_bar)
+        card.add_widget(status_lbl)
+        card.add_widget(btn_install)
+        card.add_widget(row_secondary)
+        card.add_widget(btn_later)
+        modal.add_widget(card)
+
+        def _closed(*_):
+            if self._app_update_popup is modal:
+                self._app_update_popup = None
+
+        modal.bind(on_dismiss=_closed)
+        self._app_update_popup = modal
+        modal.open(animation=False)
+
+    def _start_app_update_download(self, release, *, status_lbl, prog_bar, btn_install):
+        if self._app_update_downloading:
+            return
+        self._app_update_downloading = True
+        self._app_update_cancel.clear()
+        btn_install.disabled = True
+        btn_install.text = "İndiriliyor…"
+        prog_bar.opacity = 1.0
+        prog_bar.val = 2.0
+        status_lbl.text = "APK indiriliyor…"
+        status_lbl.color = C_MUTED
+
+        def _worker():
+            last_ui_ts = [0.0]
+
+            def _on_progress(downloaded: int, total: int):
+                now = time.monotonic()
+                if now - last_ui_ts[0] < 0.12 and (total <= 0 or downloaded < total):
+                    return
+                last_ui_ts[0] = now
+                pct = (downloaded * 100.0 / total) if total > 0 else 50.0
+                dl_mb = downloaded / (1024 * 1024)
+                tot_mb = total / (1024 * 1024) if total > 0 else 0.0
+                msg = (
+                    f"İndiriliyor… %{pct:.0f} ({dl_mb:.1f} / {tot_mb:.1f} MB)"
+                    if tot_mb > 0 else f"İndiriliyor… {dl_mb:.1f} MB"
+                )
+
+                def _upd(dt, p=pct, m=msg):
+                    if not self._ui_alive:
+                        return
+                    prog_bar.val = max(2.0, min(98.0, p))
+                    status_lbl.text = m
+
+                self._ui_jobs.schedule(_upd)
+
+            try:
+                bg = self.services.get_background_manager()
+                dest_dir = bg.get_update_cache_dir(fallback_root=self.services.paths[1])
+                apk_path, verified = self.services.get_app_update_manager().download_apk(
+                    release,
+                    dest_dir,
+                    progress_callback=_on_progress,
+                    cancel_check=lambda: self._app_update_cancel.is_set() or self._ui_jobs.cancel_event.is_set(),
+                )
+                ok, install_msg = bg.install_apk_file(str(apk_path))
+                sha_note = " (SHA-256 doğrulandı)" if verified else ""
+
+                def _done(dt, success=ok, msg=install_msg, note=sha_note):
+                    self._app_update_downloading = False
+                    if not self._ui_alive:
+                        return
+                    prog_bar.val = 100.0 if success else prog_bar.val
+                    btn_install.disabled = False
+                    btn_install.text = "Tekrar Kur" if success else "İndir ve Kur"
+                    status_lbl.text = f"{msg}{note}"
+                    status_lbl.color = C_SUCCESS_TEXT if success else C_WARNING
+                    self.append_log(f"[Güncelleme]: {msg}{note}")
+                    if success:
+                        self.update_status(f"Güncelleme hazır: {msg}", transient=True)
+
+                self._ui_jobs.schedule(_done)
+            except InterruptedError:
+                def _cancelled(dt):
+                    self._app_update_downloading = False
+                    if not self._ui_alive:
+                        return
+                    btn_install.disabled = False
+                    btn_install.text = "İndir ve Kur"
+                    status_lbl.text = "İndirme iptal edildi."
+                    status_lbl.color = C_MUTED
+
+                self._ui_jobs.schedule(_cancelled)
+            except Exception as exc:
+                err_text = str(exc)
+
+                def _err(dt, msg=err_text):
+                    self._app_update_downloading = False
+                    if not self._ui_alive:
+                        return
+                    btn_install.disabled = False
+                    btn_install.text = "İndir ve Kur"
+                    status_lbl.text = f"Hata: {msg}"
+                    status_lbl.color = C_DANGER
+                    self.append_log(f"[Güncelleme Hatası]: {msg}")
+
+                self._ui_jobs.schedule(_err)
+
+        self._ui_jobs.start(_worker)
+
+    def _maybe_check_app_update_on_startup(self):
+        if self._app_update_checking:
+            return
+        self._app_update_checking = True
+        from src import __version__
+
+        def _worker():
+            try:
+                mgr = self.services.get_app_update_manager()
+                res = mgr.check_for_update(__version__, force=False)
+
+                def _apply(dt, result=res):
+                    self._app_update_checking = False
+                    if not self._ui_alive:
+                        return
+                    if result.update_available and result.release is not None:
+                        self._set_app_update_status_text(
+                            f"Yeni sürüm mevcut: v{result.release.version}",
+                            C_PRIMARY,
+                        )
+                        if not result.dismissed:
+                            self._show_app_update_banner(result.release)
+                    elif not result.error:
+                        self._set_app_update_status_text(
+                            f"Uygulama güncel (v{result.current_version}).",
+                            C_MUTED,
+                        )
+
+                self._ui_jobs.schedule(_apply)
+            except Exception:
+                def _reset(dt):
+                    self._app_update_checking = False
+
+                self._ui_jobs.schedule(_reset)
+
+        self._ui_jobs.start(_worker)
+
+    def _on_check_app_update_now(self, instance=None):
+        if self._app_update_checking:
+            self.update_status("Güncelleme kontrolü sürüyor…", transient=True)
+            return
+        self._app_update_checking = True
+        from src import __version__
+
+        btn = getattr(self.settings_screen, "btn_check_app_update", None)
+        if btn is not None:
+            btn.disabled = True
+            btn.text = "Kontrol Ediliyor…"
+        self._set_app_update_status_text("GitHub Releases kontrol ediliyor…", C_MUTED)
+
+        def _worker():
+            try:
+                mgr = self.services.get_app_update_manager()
+                res = mgr.check_for_update(__version__, force=True)
+
+                def _apply(dt, result=res):
+                    self._app_update_checking = False
+                    if not self._ui_alive:
+                        return
+                    if btn is not None:
+                        btn.disabled = False
+                        btn.text = "Güncellemeleri Kontrol Et"
+                    if result.error:
+                        self._set_app_update_status_text(result.error, C_WARNING)
+                        self.update_status(result.error, transient=True)
+                        return
+                    if result.update_available and result.release is not None:
+                        self._set_app_update_status_text(
+                            f"Yeni sürüm mevcut: v{result.release.version}",
+                            C_PRIMARY,
+                        )
+                        self._show_app_update_banner(result.release)
+                        self._show_app_update_modal(result.release)
+                    else:
+                        msg = f"Uygulama güncel (v{result.current_version})."
+                        self._set_app_update_status_text(msg, C_SUCCESS_TEXT)
+                        self.update_status(msg, transient=True)
+
+                self._ui_jobs.schedule(_apply)
+            except Exception as exc:
+                err_msg = f"Güncelleme kontrolü başarısız: {exc}"
+
+                def _err(dt, msg=err_msg):
+                    self._app_update_checking = False
+                    if not self._ui_alive:
+                        return
+                    if btn is not None:
+                        btn.disabled = False
+                        btn.text = "Güncellemeleri Kontrol Et"
+                    self._set_app_update_status_text(msg, C_DANGER)
+                    self.update_status(msg, transient=True)
+
+                self._ui_jobs.schedule(_err)
+
+        self._ui_jobs.start(_worker)
+
     # ---------------- YARDIMCI KONTROLLER, RPM, LOG KOPYALAMA & SIFIRLAMA ----------------
 
     def _step_rpm(self, delta: int):
@@ -3138,6 +3582,9 @@ class EMTTranslatorApp(App):
         if getattr(self.root, "_reader_modal", None) is not None and self.root._reader_modal.is_open:
             self.root._reader_modal.dismiss()
             return True
+        if getattr(self.root, "_app_update_popup", None) is not None:
+            self.root._dismiss_app_update_popup()
+            return True
         if getattr(self.root, "_battery_popup", None) is not None:
             self.root._dismiss_battery_popup()
             return True
@@ -3207,6 +3654,8 @@ class EMTTranslatorApp(App):
     def on_pause(self):
         self._stop_ime_polling()
         if self.root:
+            if getattr(self.root, "_reader_modal", None) is not None:
+                self.root._reader_modal.save_current_position()
             self.root._flush_pending_ui_prefs()
             self.root._mask_api_key()
         if self.root and self.root.is_running:
@@ -3236,6 +3685,8 @@ class EMTTranslatorApp(App):
             self.root._flush_pending_ui_prefs()
             self.root._ui_alive = False
             self.root._gallery_cancel.set()
+            self.root._app_update_cancel.set()
+            self.root._dismiss_app_update_popup()
             self.root._dismiss_battery_popup()
             self.root.library_screen.dismiss_actions()
             self.root.toc_screen.dismiss_actions()
