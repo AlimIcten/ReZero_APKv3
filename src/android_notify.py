@@ -482,6 +482,139 @@ class AndroidBackgroundManager:
             self.logger.warning(f"Dosya paylaşılamadı ({path_obj.name}): {exc}")
             return False, f"Paylaşılamadı ({exc})"
 
+    def get_update_cache_dir(self, fallback_root: Optional[Path] = None) -> Path:
+        """Güncelleme APK'larının indirileceği önbellek dizinini döndürür."""
+        if self.is_android and self._init_android_handles():
+            try:
+                from jnius import autoclass
+
+                PythonActivity = autoclass("org.kivy.android.PythonActivity")
+                ctx = getattr(PythonActivity, "mActivity", None) or self._context
+                if ctx is not None:
+                    cache_dir = Path(ctx.getCacheDir().getAbsolutePath()) / "emt-updates"
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    return cache_dir
+            except Exception:
+                pass
+        base = Path(fallback_root) if fallback_root is not None else Path.cwd()
+        target = base / ".updates"
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    def open_url(self, url: str) -> Tuple[bool, str]:
+        """Güvenli HTTPS bağlantısını tarayıcıda açar."""
+        clean = str(url or "").strip()
+        if not clean.startswith("https://"):
+            return False, "Yalnızca HTTPS bağlantıları açılabilir."
+        if not self.is_android:
+            try:
+                import webbrowser
+                webbrowser.open(clean)
+                return True, "Tarayıcıda açılıyor…"
+            except Exception as exc:
+                return False, f"Tarayıcı açılamadı ({exc})"
+        if not self._init_android_handles():
+            return False, "Android bağlamı hazır değil."
+        try:
+            from jnius import autoclass
+
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+
+            activity = getattr(PythonActivity, "mActivity", None)
+            ctx = activity or self._context
+            intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean))
+            if activity is not None:
+                activity.startActivity(intent)
+            else:
+                intent.addFlags(getattr(Intent, "FLAG_ACTIVITY_NEW_TASK", 268435456))
+                ctx.startActivity(intent)
+            return True, "Tarayıcıda açılıyor…"
+        except Exception as exc:
+            self.logger.warning(f"Bağlantı açılamadı: {exc}")
+            return False, f"Bağlantı açılamadı ({exc})"
+
+    def install_apk_file(self, apk_path: str) -> Tuple[bool, str]:
+        """İndirilen APK dosyasını Android paket yükleyicisiyle açar."""
+        path_obj = Path(apk_path)
+        if not path_obj.exists() or path_obj.suffix.lower() != ".apk":
+            return False, f"Geçerli APK dosyası bulunamadı: {path_obj.name}"
+        if not self.is_android:
+            return True, f"APK hazır: {path_obj}"
+        if not self._init_android_handles():
+            return False, "Android bağlamı hazır değil."
+        try:
+            from urllib.parse import quote
+            from jnius import autoclass
+
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+            BuildVersion = autoclass("android.os.Build$VERSION")
+            JavaString = autoclass("java.lang.String")
+
+            activity = getattr(PythonActivity, "mActivity", None)
+            ctx = activity or self._context
+            pkg = ctx.getPackageName()
+
+            sdk_int = int(getattr(BuildVersion, "SDK_INT", 26))
+            if sdk_int >= 26:
+                pm = ctx.getPackageManager()
+                if pm is not None and hasattr(pm, "canRequestPackageInstalls") and not pm.canRequestPackageInstalls():
+                    Settings = autoclass("android.provider.Settings")
+                    perm_intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse(f"package:{pkg}"),
+                    )
+                    if activity is not None:
+                        activity.startActivity(perm_intent)
+                    else:
+                        perm_intent.addFlags(getattr(Intent, "FLAG_ACTIVITY_NEW_TASK", 268435456))
+                        ctx.startActivity(perm_intent)
+                    return (
+                        False,
+                        "Kurulum izni gerekiyor: 'Bu kaynaktan izin ver' seçeneğini açıp tekrar 'İndir ve Kur' düğmesine basın.",
+                    )
+
+            cache_dir = Path(ctx.getCacheDir().getAbsolutePath()) / "emt-updates"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            clean_name = re.sub(r"[^A-Za-z0-9._-]+", "_", path_obj.name)
+            clean_name = re.sub(r"\.{2,}", ".", clean_name).strip("._") or "update.apk"
+            if not clean_name.lower().endswith(".apk"):
+                clean_name = f"{clean_name}.apk"
+            staged = cache_dir / clean_name
+            try:
+                same_file = path_obj.resolve() == staged.resolve()
+            except OSError:
+                same_file = False
+            if not same_file:
+                tmp = cache_dir / f".{os.getpid()}.{threading.get_ident()}.{clean_name}.tmp"
+                try:
+                    shutil.copyfile(path_obj, tmp)
+                    os.replace(tmp, staged)
+                finally:
+                    if tmp.exists():
+                        try:
+                            tmp.unlink()
+                        except OSError:
+                            pass
+
+            apk_uri = Uri.parse(f"content://{pkg}.epubprovider/updates/{quote(staged.name)}")
+            install_intent = Intent(Intent.ACTION_VIEW)
+            install_intent.setDataAndType(apk_uri, JavaString("application/vnd.android.package-archive"))
+            grant_flag = getattr(Intent, "FLAG_GRANT_READ_URI_PERMISSION", 1)
+            new_task_flag = getattr(Intent, "FLAG_ACTIVITY_NEW_TASK", 268435456)
+            install_intent.addFlags(grant_flag | new_task_flag)
+            if activity is not None:
+                activity.startActivity(install_intent)
+            else:
+                ctx.startActivity(install_intent)
+            return True, f"Yükleyici açılıyor: {staged.name}"
+        except Exception as exc:
+            self.logger.warning(f"APK kurulumu başlatılamadı ({path_obj.name}): {exc}")
+            return False, f"APK kurulumu başlatılamadı ({exc})"
+
     def acquire_locks(self, timeout_ms: int = 3 * 60 * 60 * 1000):
         if not self._init_android_handles():
             return

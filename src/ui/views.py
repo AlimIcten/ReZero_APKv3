@@ -1191,7 +1191,7 @@ class SettingsView(ControllerScreen):
         self.advanced = Disclosure('Gelişmiş işlemler ve loglar', self._build_advanced, bg_color=C_CARD, radius_val=dp(20))
         root.add_widget(self.advanced)
 
-        # Footer About
+        # Footer About & App Updates
         about = section_card()
         from .. import __version__
         self.about_info_lbl = FlowLabel(
@@ -1201,6 +1201,20 @@ class SettingsView(ControllerScreen):
         )
         self.about_info_lbl.halign = 'center'
         about.add_widget(self.about_info_lbl)
+        self.app_update_status_lbl = FlowLabel(
+            text='GitHub Releases üzerinden günde bir kez otomatik kontrol edilir.',
+            font_size='11.5sp',
+            color=C_MUTED,
+        )
+        self.app_update_status_lbl.halign = 'center'
+        about.add_widget(self.app_update_status_lbl)
+        self.btn_check_app_update = _button(
+            'Güncellemeleri Kontrol Et',
+            self.controller._on_check_app_update_now,
+            C_SURFACE_CONTAINER,
+            radius_val=dp(20),
+        )
+        about.add_widget(self.btn_check_app_update)
         root.add_widget(about)
 
         self.viewport = _viewport(root)

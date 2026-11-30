@@ -24,6 +24,7 @@ public final class EpubContentProvider extends ContentProvider {
     private static final String MIME_EPUB = "application/epub+zip";
     private static final String MIME_JPG = "image/jpeg";
     private static final String MIME_PNG = "image/png";
+    private static final String MIME_APK = "application/vnd.android.package-archive";
     private static final String[] DEFAULT_COLUMNS = new String[] {
             OpenableColumns.DISPLAY_NAME,
             OpenableColumns.SIZE,
@@ -69,6 +70,11 @@ public final class EpubContentProvider extends ContentProvider {
                 throw new FileNotFoundException("Invalid share filename");
             }
             baseDir = new File(context.getCacheDir(), "emt-share");
+        } else if ("updates".equals(rootKey)) {
+            if (!lower.endsWith(".apk")) {
+                throw new FileNotFoundException("Invalid APK filename");
+            }
+            baseDir = new File(context.getCacheDir(), "emt-updates");
         } else {
             throw new FileNotFoundException("Unsupported root");
         }
@@ -106,6 +112,9 @@ public final class EpubContentProvider extends ContentProvider {
                 }
                 if (lower.endsWith(".png")) {
                     return MIME_PNG;
+                }
+                if (lower.endsWith(".apk")) {
+                    return MIME_APK;
                 }
             }
         }

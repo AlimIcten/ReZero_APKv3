@@ -119,6 +119,14 @@ class AppSession:
                 self._read_status = ReadStatusStore(self.paths[1])
             return self._read_status
 
+    def get_app_update_manager(self):
+        from .app_update import AppUpdateManager
+        self._check_open()
+        with self._lock:
+            if getattr(self, '_app_update', None) is None:
+                self._app_update = AppUpdateManager(self.paths[1])
+            return self._app_update
+
     def get_api_key_usage_summary(self, api_key: str) -> dict:
         """Kalıcı APIBudget kaydından anahtar bazlı günlük kullanım özetini (0 ağ çağrısı) okur."""
         self._check_open()
@@ -253,6 +261,7 @@ class AppSession:
                 self._illustrations = None
                 self._illustration_cache = None
                 self._read_status = None
+                self._app_update = None
 
     def __enter__(self):
         self._check_open()
