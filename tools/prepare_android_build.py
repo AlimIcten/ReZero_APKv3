@@ -57,6 +57,8 @@ def prepare(root, destination, *, p4a_source=None, build_cache=None,
                                           'android_native/org/emt/background/TranslationForegroundService.java',
                                           'android_native/org/emt/background/UpdateCheckJobService.java',
                                           'android_native/org/emt/background/EpubContentProvider.java')]
+        if (root / 'character_voices.json').is_file():
+            files.append(root / 'character_voices.json')
         for directory in ('src', 'libs'):
             if not (root / directory).is_dir() or (root / directory).is_symlink():
                 raise ValueError(f'Paket kaynağı eksik: {directory}')

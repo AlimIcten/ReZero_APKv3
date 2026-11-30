@@ -1,0 +1,1474 @@
+{
+  "schema_version": 1,
+  "source": "WCT Manual of Style (Character Index)",
+  "characters": [
+    {
+      "name": "Al",
+      "triggers": [
+        "アル"
+      ],
+      "note": "Al: Relatively simple speaking style, tone should be laid-back; Calls almost everyone “bro” or “missy” (should this be “sis” instead?); Calls Priscilla “Princess” (capitalized)",
+      "group": "Priscilla Camp",
+      "jp_name": "アル"
+    },
+    {
+      "name": "Anastasia Hoshin",
+      "triggers": [
+        "Anastasia Hoshin",
+        "Anastasia",
+        "アナスタシア・ホーシン",
+        "アナスタシア"
+      ],
+      "note": "Anastasia Hoshin: Use contractions whenever possible, such as “don’t(‘cha)” / “’n”/ “(y’)ain’t” / “gotta” / “in’” / “y’all”; “you” to be stylized as “ya”, except in “you’re” and “you’ve”; “your(s)” to be stylized as “yer(s)”; Referred…",
+      "group": "Anastasia Camp",
+      "jp_name": "アナスタシア・ホーシン"
+    },
+    {
+      "name": "Annerose Miload",
+      "triggers": [
+        "Annerose Miload",
+        "Annerose",
+        "アンネローゼ・ミロード",
+        "アンネローゼ"
+      ],
+      "note": "Annerose Miload: No contractions; Polite and formal speech; Refers to Emilia with Emilly (エミリー); Refers to Roswaal with Uncle (小父様)",
+      "group": "Emilia Camp",
+      "jp_name": "アンネローゼ・ミロード"
+    },
+    {
+      "name": "Arakiya",
+      "triggers": [
+        "Arakiya",
+        "アラキア"
+      ],
+      "note": "Arakiya: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Vocabulary should be relatively simple",
+      "group": "Nine Divine Generals",
+      "jp_name": "アラキア"
+    },
+    {
+      "name": "Arbalest",
+      "triggers": [
+        "Arbalest",
+        "アルバレスト"
+      ],
+      "note": "Arbalest: Should sound a bit old-fashioned and be decently wordy and somewhat formal.; “仮の話” or similar variations should use “hypothetically (speaking)” or other variations.; In reference to his ability, “枷” should be translat…",
+      "group": "Beloved Children",
+      "jp_name": "アルバレスト"
+    },
+    {
+      "name": "Balleroy Temeglyph",
+      "triggers": [
+        "Balleroy Temeglyph",
+        "Balleroy",
+        "バルロイ・テメグリフ",
+        "バルロイ"
+      ],
+      "note": "Balleroy Temeglyph: Very casual, laidback style of speech; Is the “sworn brother” of Miles, Flop, and Medium(義兄弟) and called Miles “Big Bro Miles” (マイルズ兄)",
+      "group": "Nine Divine Generals",
+      "jp_name": "バルロイ・テメグリフ"
+    },
+    {
+      "name": "Beatrice",
+      "triggers": [
+        "Beatrice",
+        "ベアトリス"
+      ],
+      "note": "Beatrice: Refers to herself as Betty; Uses intermediate-level vocabulary (not overly complex); Uses contractions such as “I’m” / “don’t”, etc often, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; “かしら” quirk should be…",
+      "group": "Emilia Camp",
+      "jp_name": "ベアトリス"
+    },
+    {
+      "name": "Bellaris",
+      "triggers": [
+        "Bellaris",
+        "ベラリス"
+      ],
+      "note": "Bellaris: Called “(the) Ring Finger” (“薬指”), ability is also “Ring Finger”.",
+      "group": "Beloved Children",
+      "jp_name": "ベラリス"
+    },
+    {
+      "name": "Berstetz Fondalfon",
+      "triggers": [
+        "Berstetz Fondalfon",
+        "Berstetz",
+        "ベルステツ・フォンダルフォン",
+        "ベルステツ"
+      ],
+      "note": "Berstetz Fondalfon: Avoids any contractions entirely; Well-spoken and hyper polite to the point of subtly putting himself down in standing; “Shall” rather than “will”",
+      "group": "High Government and Nobility",
+      "jp_name": "ベルステツ・フォンダルフォン"
+    },
+    {
+      "name": "Bianca",
+      "triggers": [
+        "Bianca",
+        "ビアンカ"
+      ],
+      "note": "Bianca: Same as Vincent Vollachia/Abel",
+      "group": "Others",
+      "jp_name": "ビアンカ"
+    },
+    {
+      "name": "Bordeaux Zergev",
+      "triggers": [
+        "Bordeaux Zergev",
+        "Bordeaux",
+        "ボルドー・ツェルゲフ",
+        "ボルドー"
+      ],
+      "note": "Bordeaux Zergev: First person pronoun: 私”, formerly “俺” until his friend’s death",
+      "group": "Others",
+      "jp_name": "ボルドー・ツェルゲフ"
+    },
+    {
+      "name": "Camberley",
+      "triggers": [
+        "Camberley",
+        "カンバリー"
+      ],
+      "note": "Camberley: First person pronoun: オイラ",
+      "group": "Felt Camp",
+      "jp_name": "カンバリー"
+    },
+    {
+      "name": "Capella Emerada Lugunica",
+      "triggers": [
+        "Capella Emerada Lugunica",
+        "Capella",
+        "カペラ・エメラダ・ルグニカ",
+        "カペラ"
+      ],
+      "note": "Capella Emerada Lugunica: Rants a lot, makes a lot of innuendos and sexual comments.; Also will often put on a cutesy act.; Use “this lovely lady” as her pronoun when “アタクシ” is used, “I” otherwise.",
+      "group": "Sin Archbishops",
+      "jp_name": "カペラ・エメラダ・ルグニカ"
+    },
+    {
+      "name": "Carillon",
+      "triggers": [
+        "Carillon",
+        "カリヨン"
+      ],
+      "note": "Carillon: Flying dragon, refer to it as “it” in third person",
+      "group": "Others",
+      "jp_name": "カリヨン"
+    },
+    {
+      "name": "Carmilla",
+      "triggers": [
+        "Carmilla",
+        "カーミラ"
+      ],
+      "note": "Carmilla: First person pronoun: 私",
+      "group": "Witches of Sin",
+      "jp_name": "カーミラ"
+    },
+    {
+      "name": "Carol Fauzen (née Remendis)",
+      "triggers": [
+        "Carol Fauzen",
+        "Carol",
+        "キャロル・ファウゼン",
+        "キャロル",
+        "キャロル・レメンディス"
+      ],
+      "note": "Carol Fauzen (née Remendis): Avoids contractions except for end of questions (isn’t it, haven’t you, etc); Polite and modest, can get a bit hotheaded",
+      "group": "Felt Camp",
+      "jp_name": "キャロル・ファウゼン / キャロル・レメンディス"
+    },
+    {
+      "name": "Cecilus Segmunt",
+      "triggers": [
+        "Cecilus Segmunt",
+        "Cecilus",
+        "セシルス・セグムント",
+        "セシルス"
+      ],
+      "note": "Cecilus Segmunt: Flowery and grandiose but simple vocabulary; Calls Subaru “Basu” (バッスー), and later on, “Boss”, in Engrish (ボス); Sometimes refers to himself and others as “役者” (actor), himself as “花形役者”/”主演役者” (star/lead actor) from t…",
+      "group": "Nine Divine Generals",
+      "jp_name": "セシルス・セグムント"
+    },
+    {
+      "name": "Chisha Gold",
+      "triggers": [
+        "Chisha Gold",
+        "Chisha",
+        "チシャ・ゴールド",
+        "チシャ"
+      ],
+      "note": "Chisha Gold: No contractions; Last vowel of words at the end of sentences that end in “なぁ” in the JP should be elongated.; Uses same style of speech as Vincent when posing as him",
+      "group": "Nine Divine Generals",
+      "jp_name": "チシャ・ゴールド"
+    },
+    {
+      "name": "Clarissa",
+      "triggers": [
+        "Clarissa",
+        "クラリッサ"
+      ],
+      "note": "Clarissa: Called the Shatterer (“割り物”).",
+      "group": "Beloved Children",
+      "jp_name": "クラリッサ"
+    },
+    {
+      "name": "Clind",
+      "triggers": [
+        "Clind",
+        "クリンド"
+      ],
+      "note": "Clind: Very polite and formal speech; No contractions; Ends almost every sentence with a statement in kanji, the format should be “Dialogue. Statement.”; Refers to Roswaal with “旦那様” should always to translated as “Master” o…",
+      "group": "Emilia Camp",
+      "jp_name": "クリンド"
+    },
+    {
+      "name": "Crusch Karsten",
+      "triggers": [
+        "Crusch Karsten",
+        "Crusch",
+        "クルシュ・カルステン",
+        "クルシュ"
+      ],
+      "note": "Crusch Karsten: Formal, no contractions.; More gentle and unsure in her amnesiac-state, but can act more like her former personality at times.; (Given recent developments, this may be more out of date going forward from Arc 10 Chapte…",
+      "group": "Crusch Camp",
+      "jp_name": "クルシュ・カルステン"
+    },
+    {
+      "name": "Dandon",
+      "triggers": [
+        "Dandon",
+        "ダンドン"
+      ],
+      "note": "Dandon: Any non-key terms he puts in quotes should be rendered in italics and capitalized.",
+      "group": "Beloved Children",
+      "jp_name": "ダンドン"
+    },
+    {
+      "name": "Daphne",
+      "triggers": [
+        "Daphne",
+        "ダフネ"
+      ],
+      "note": "Daphne: First person pronoun: ダフネ",
+      "group": "Witches of Sin",
+      "jp_name": "ダフネ"
+    },
+    {
+      "name": "Doltero Amule",
+      "triggers": [
+        "Doltero Amule",
+        "Doltero",
+        "ドルテロ・アムル",
+        "ドルテロ"
+      ],
+      "note": "Doltero Amule: Polite speech, devoid of contractions",
+      "group": "Felt Camp",
+      "jp_name": "ドルテロ・アムル"
+    },
+    {
+      "name": "Echidna",
+      "triggers": [
+        "Echidna",
+        "エキドナ"
+      ],
+      "note": "Echidna: First person pronoun: ワタシ” (normal) and “ボク” (around Subaru, Emilia, and Al)",
+      "group": "Witches of Sin",
+      "jp_name": "エキドナ"
+    },
+    {
+      "name": "Elsa Granhiert",
+      "triggers": [
+        "Elsa Granhiert",
+        "Elsa",
+        "エルザ・グランヒルテ",
+        "エルザ"
+      ],
+      "note": "Elsa Granhiert: Called the Bowel Hunter (“腸狩り”)",
+      "group": "Beloved Children",
+      "jp_name": "エルザ・グランヒルテ"
+    },
+    {
+      "name": "Emilia",
+      "triggers": [
+        "Emilia",
+        "エミリア"
+      ],
+      "note": "Emilia: Simple vocabulary; Uses contractions such as “I’m” / “don’t”, etc often, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; “すごーく” quirk should be translated as “reaaally”; “そこまでよ” should be translated as “That’s…",
+      "group": "Emilia Camp",
+      "jp_name": "エミリア"
+    },
+    {
+      "name": "Eridna",
+      "triggers": [
+        "Eridna",
+        "襟ドナ"
+      ],
+      "note": "Eridna: No contractions whatsoever; Somewhat complex speech; Also called “襟巻きのエキドナ” at times (translated differently, as “Scarfdona”)",
+      "group": "Anastasia Camp",
+      "jp_name": "襟ドナ"
+    },
+    {
+      "name": "Eugard Vollachia",
+      "triggers": [
+        "Eugard Vollachia",
+        "Eugard",
+        "ユーガルド・ヴォラキア",
+        "ユーガルド"
+      ],
+      "note": "Eugard Vollachia: No Contractions; Speaks in archaic and grandiose manner; Replace “you” with “thou”, etc.; Occasionally refers to Iris (Yorna) as “我が星” - to be rendered as “O Star of Mine”; Referred to as the “King of Thorns” (茨の王) an…",
+      "group": "High Government and Nobility",
+      "jp_name": "ユーガルド・ヴォラキア"
+    },
+    {
+      "name": "Ezzo Cadner",
+      "triggers": [
+        "Ezzo Cadner",
+        "Ezzo",
+        "エッゾ・カドナー",
+        "エッゾ"
+      ],
+      "note": "Ezzo Cadner: Polite speech, devoid of contractions",
+      "group": "Felt Camp",
+      "jp_name": "エッゾ・カドナー"
+    },
+    {
+      "name": "Felix Argyle",
+      "triggers": [
+        "Felix Argyle",
+        "Felix",
+        "フェリックス・アーガイル",
+        "フェリックス"
+      ],
+      "note": "Felix Argyle: Refers to himself as “Ferri-chan” sometimes; Uses semi-polite speech that is feminine/neutral.; Anytime にゃ shows up, a cat pun should be used; More commonly referred to as “Ferris” (フェリス); The speaker tag should follo…",
+      "group": "Crusch Camp",
+      "jp_name": "フェリックス・アーガイル"
+    },
+    {
+      "name": "Felt",
+      "triggers": [
+        "Felt",
+        "フェルト"
+      ],
+      "note": "Felt: Speaks roughly, uses many contractions, but not to the point of characters like Anastasia, Rom, or Garfiel.; Occasional use of ain’t, gotta, etc…, but no ‘em, ya, y’all, etc…; Curses when standoffish, but typically do…",
+      "group": "Felt Camp",
+      "jp_name": "フェルト"
+    },
+    {
+      "name": "Filóre",
+      "triggers": [
+        "Filóre",
+        "フィルオーレ"
+      ],
+      "note": "Filóre: When speaking formally, no contractions should be used and the replacements below should be used (will -> shall, etc.).",
+      "group": "The Church of the Divine Dragon",
+      "jp_name": "フィルオーレ"
+    },
+    {
+      "name": "Flam Remendis",
+      "triggers": [
+        "Flam Remendis",
+        "Flam",
+        "フラム・レメンディス",
+        "フラム"
+      ],
+      "note": "Flam Remendis: Polite speech, devoid of contractions",
+      "group": "Felt Camp",
+      "jp_name": "フラム・レメンディス"
+    },
+    {
+      "name": "Flop O’Connell",
+      "triggers": [
+        "Flop O’Connell",
+        "Flop",
+        "フロップ・オコーネル",
+        "フロップ"
+      ],
+      "note": "Flop O’Connell: Uses mostly contractions such as “I’m” / “don’t” / “y’all”, etc, but does not use “-in’” / “(y’)ain’t” / “’n”; Relatively simple speaking style, tone should be laid-back; Uses “dear sister” for Medium (when speaking d…",
+      "group": "Others",
+      "jp_name": "フロップ・オコーネル"
+    },
+    {
+      "name": "Flora",
+      "triggers": [
+        "Flora",
+        "フローラ"
+      ],
+      "note": "Flora: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Relatively simple speaking style",
+      "group": "Others",
+      "jp_name": "フローラ"
+    },
+    {
+      "name": "Fourier Lugunica",
+      "triggers": [
+        "Fourier Lugunica",
+        "Fourier",
+        "フーリエ・ルグニカ",
+        "フーリエ"
+      ],
+      "note": "Fourier Lugunica: Pronouns should be rendered as “my eminent self” when “余” is present, “I” otherwise.",
+      "group": "Others",
+      "jp_name": "フーリエ・ルグニカ"
+    },
+    {
+      "name": "Frederica Baumann",
+      "triggers": [
+        "Frederica Baumann",
+        "Frederica",
+        "フレデリカ・バウマン",
+        "フレデリカ"
+      ],
+      "note": "Frederica Baumann: Very polite speech; No contractions unless speaking like an older person; Will rarely slip into a way of speaking that is like an older person (Ryuzu); Refers to everyone above her with “sama” 様",
+      "group": "Emilia Camp",
+      "jp_name": "フレデリカ・バウマン"
+    },
+    {
+      "name": "Garfiel Tinzel",
+      "triggers": [
+        "Garfiel Tinzel",
+        "Garfiel",
+        "ガーフィール・ティンゼル",
+        "ガーフィール"
+      ],
+      "note": "Garfiel Tinzel: Uses of “俺様” shall be localized as “my amazin’ self”; When “俺様たち” is used when appropate use “our amazin’ selves”; Use contractions whenever possible, such as “don’t(‘cha)” / “’n”/ “(y’)ain’t” / “-in’”, etc; “you” to…",
+      "group": "Emilia Camp",
+      "jp_name": "ガーフィール・ティンゼル"
+    },
+    {
+      "name": "Gaston",
+      "triggers": [
+        "Gaston",
+        "ガストン"
+      ],
+      "note": "Gaston: Second person pronoun: お前",
+      "group": "Felt Camp",
+      "jp_name": "ガストン"
+    },
+    {
+      "name": "Goz Ralfon",
+      "triggers": [
+        "Goz Ralfon",
+        "ゴズ・ラルフォン"
+      ],
+      "note": "Goz Ralfon: No contractions; Overly excited",
+      "group": "Nine Divine Generals",
+      "jp_name": "ゴズ・ラルフォン"
+    },
+    {
+      "name": "Grassis Remendis",
+      "triggers": [
+        "Grassis Remendis",
+        "Grassis",
+        "グラシス・レメンディス",
+        "グラシス"
+      ],
+      "note": "Grassis Remendis: Polite speech, devoid of contractions (?)",
+      "group": "Felt Camp",
+      "jp_name": "グラシス・レメンディス"
+    },
+    {
+      "name": "Grimm Fauzen",
+      "triggers": [
+        "Grimm Fauzen",
+        "Grimm",
+        "グリム・ファウゼン",
+        "グリム"
+      ],
+      "note": "Grimm Fauzen: Avoids contractions except for end of questions (isn’t it, haven’t you, etc); Speech should be rendered as cursed speech (see how Ice did it in BB, or how monster Izmail was done in Arc 8)",
+      "group": "Felt Camp",
+      "jp_name": "グリム・ファウゼン"
+    },
+    {
+      "name": "Groovy Gumlet",
+      "triggers": [
+        "Groovy Gumlet",
+        "Groovy",
+        "グルービー・ガムレット",
+        "グルービー"
+      ],
+      "note": "Groovy Gumlet: When using クソ as an adjective, it should be translated as “fucking”; When using クソ on its own, it should just be translated as “FUCK/fuck”; チクショウ to be translated as “Goddammit” or “Goddamn” depending on context",
+      "group": "Nine Divine Generals",
+      "jp_name": "グルービー・ガムレット"
+    },
+    {
+      "name": "Gudda Dialmo",
+      "triggers": [
+        "Gudda Dialmo",
+        "Gudda",
+        "グッダ・ディアルモ",
+        "グッダ"
+      ],
+      "note": "Gudda Dialmo: Referred to as “虎狩” (Tiger Hunter)",
+      "group": "Other Military",
+      "jp_name": "グッダ・ディアルモ"
+    },
+    {
+      "name": "Gustav Morello",
+      "triggers": [
+        "Gustav Morello",
+        "Gustav",
+        "グスタフ・モレロ",
+        "グスタフ"
+      ],
+      "note": "Gustav Morello: No contractions; Very formal speech, soft spoken; “Shall” rather than “will”; When directly referring to himself (with pronoun) use “in my capacity” or “as the official” as best fits the line; Referred with Governor (…",
+      "group": "Gladiator Island",
+      "jp_name": "グスタフ・モレロ"
+    },
+    {
+      "name": "Halibel",
+      "triggers": [
+        "Halibel",
+        "ハリベル"
+      ],
+      "note": "Halibel: Use contractions whenever possible, such as “don’t(‘cha)” / “’n”/ “(y’)ain’t” / “gotta” / “in’” / “y’all”; “you” to be stylized as “ya”, except in “you’re” and “you’ve”; “your(s)” to be stylized as “yer(s)”; Is also c…",
+      "group": "Kararagi",
+      "jp_name": "ハリベル"
+    },
+    {
+      "name": "Hayden Garo",
+      "triggers": [
+        "Hayden Garo",
+        "Hayden",
+        "ヘイデン・ガロ",
+        "ヘイデン"
+      ],
+      "note": "Hayden Garo: Harsh and rough without being too grating; “You” to be stylized as “ya”, except in “you’re” and “you’ve”; “Your(s)” to be stylized as “yer(s)”",
+      "group": "Others",
+      "jp_name": "ヘイデン・ガロ"
+    },
+    {
+      "name": "Hector",
+      "triggers": [
+        "Hector",
+        "ヘクトール"
+      ],
+      "note": "Hector: First person pronoun: 己",
+      "group": "Witches of Sin",
+      "jp_name": "ヘクトール"
+    },
+    {
+      "name": "Heinkel Astrea",
+      "triggers": [
+        "Heinkel Astrea",
+        "Heinkel",
+        "ハインケル・アストレア",
+        "ハインケル"
+      ],
+      "note": "Heinkel Astrea: Sometimes referred to as “背剣者”, translated as “(the) Backstabber”",
+      "group": "Priscilla Camp",
+      "jp_name": "ハインケル・アストレア"
+    },
+    {
+      "name": "Hiain Yatz",
+      "triggers": [
+        "Hiain Yatz",
+        "Hiain",
+        "ヒアイン・ヤッツ",
+        "ヒアイン"
+      ],
+      "note": "Hiain Yatz: Likes to curse here and there, rough language; In narration is called Lizard (蜥蜴) in narration should be “The lizardman”; Refers to Subaru with “ガキ” should be written as “brat”; Refers to Subaru with “兄弟”, should be w…",
+      "group": "Gladiator Island",
+      "jp_name": "ヒアイン・ヤッツ"
+    },
+    {
+      "name": "Holly Shudraq",
+      "triggers": [
+        "Holly Shudraq",
+        "Holly",
+        "ホーリィ"
+      ],
+      "note": "Holly Shudraq: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”",
+      "group": "People of Shudraq",
+      "jp_name": "ホーリィ"
+    },
+    {
+      "name": "Idra Missanga",
+      "triggers": [
+        "Idra Missanga",
+        "Idra",
+        "イドラ・ミサンガ",
+        "イドラ"
+      ],
+      "note": "Idra Missanga: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Normal way of speaking; Calls himself a former warrior (戦士); Todd calls him a soldier (兵士)",
+      "group": "Gladiator Island",
+      "jp_name": "イドラ・ミサンガ"
+    },
+    {
+      "name": "Jamal Aurélie",
+      "triggers": [
+        "Jamal Aurélie",
+        "Jamal",
+        "ジャマル・オーレリー",
+        "ジャマル"
+      ],
+      "note": "Jamal Aurélie: Likes to curse here and there, is very rude overall",
+      "group": "Other Military",
+      "jp_name": "ジャマル・オーレリー"
+    },
+    {
+      "name": "Julius Juukulius",
+      "triggers": [
+        "Julius Juukulius",
+        "Julius",
+        "ユリウス・ユークリウス",
+        "ユリウス"
+      ],
+      "note": "Julius Juukulius: No contractions whatsoever; Polite and semi-formal speech; Can be polite to the point of belittlement; Can use the name Juli (ユーリ) when he does his pronoun becomes 俺",
+      "group": "Anastasia Camp",
+      "jp_name": "ユリウス・ユークリウス"
+    },
+    {
+      "name": "Kafma Irulux",
+      "triggers": [
+        "Kafma Irulux",
+        "Kafma",
+        "カフマ・イルルクス",
+        "カフマ"
+      ],
+      "note": "Kafma Irulux: Extremely polite when talking to the Emperor or in presence of the Emperor (no contractions); Casual otherwise (contractions used at will); Relatively simple speaking style, avoid very complicated words",
+      "group": "Other Military",
+      "jp_name": "カフマ・イルルクス"
+    },
+    {
+      "name": "Katya Aurélie",
+      "triggers": [
+        "Katya Aurélie",
+        "Katya",
+        "カチュア・オーレリー",
+        "カチュア"
+      ],
+      "note": "Katya Aurélie: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Refers to Jamal as お兄ちゃん; “せーのっ” to be done as “One, two aaand three!”",
+      "group": "Others",
+      "jp_name": "カチュア・オーレリー"
+    },
+    {
+      "name": "Kuna Shudraq",
+      "triggers": [
+        "Kuna Shudraq",
+        "Kuna",
+        "クーナ"
+      ],
+      "note": "Kuna Shudraq: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”",
+      "group": "People of Shudraq",
+      "jp_name": "クーナ"
+    },
+    {
+      "name": "Lamia Godwin",
+      "triggers": [
+        "Lamia Godwin",
+        "Lamia",
+        "ラミア・ゴドウィン",
+        "ラミア"
+      ],
+      "note": "Lamia Godwin: No contractions; Somewhat grandiose, implied ridicule of others; Referred to as “毒姫” (Poison Princess)",
+      "group": "High Government and Nobility",
+      "jp_name": "ラミア・ゴドウィン"
+    },
+    {
+      "name": "Ley Batenkaitos",
+      "triggers": [
+        "Ley Batenkaitos",
+        "ライ・バテンカイトス"
+      ],
+      "note": "Ley Batenkaitos: First person pronouns: 俺たち” and “僕たち",
+      "group": "Sin Archbishops",
+      "jp_name": "ライ・バテンカイトス"
+    },
+    {
+      "name": "Liliana Masquerade",
+      "triggers": [
+        "Liliana Masquerade",
+        "Liliana",
+        "リリアナ・マスカレード",
+        "リリアナ"
+      ],
+      "note": "Liliana Masquerade: First person pronoun: 私",
+      "group": "Others",
+      "jp_name": "リリアナ・マスカレード"
+    },
+    {
+      "name": "Louis Arneb",
+      "triggers": [
+        "Louis Arneb",
+        "Louis",
+        "ルイ・アルネブ"
+      ],
+      "note": "Louis Arneb: First person pronouns: 私たち” and “あたしたち",
+      "group": "Sin Archbishops",
+      "jp_name": "ルイ・アルネブ"
+    },
+    {
+      "name": "Louis Arneb / Spica",
+      "triggers": [
+        "Louis Arneb",
+        "Louis",
+        "Spica",
+        "ルイ・アルネブ"
+      ],
+      "note": "Louis Arneb / Spica: “うー” - “Uu”; “あうー” - “Auu”; “あー” - “Aa”; “あーうー” - “Aauu”; From Arc 8, Chapter 23 onward うあう should be treated as a name, referring to Subaru",
+      "group": "Emilia Camp",
+      "jp_name": "ルイ・アルネブ"
+    },
+    {
+      "name": "Lucciereca",
+      "triggers": [
+        "Lucciereca",
+        "ルチエレカ"
+      ],
+      "note": "Lucciereca: “そうね” at the start of dialogue should be translated as “That’s right”.; Standard contraction usage.",
+      "group": "Beloved Children",
+      "jp_name": "ルチエレカ"
+    },
+    {
+      "name": "Madelyn Eschart",
+      "triggers": [
+        "Madelyn Eschart",
+        "Madelyn",
+        "マデリン・エッシャルト",
+        "マデリン"
+      ],
+      "note": "Madelyn Eschart: Use of “っちゃ” should be localized with a “frig’/friggin’”",
+      "group": "Nine Divine Generals",
+      "jp_name": "マデリン・エッシャルト"
+    },
+    {
+      "name": "Manfred Madison",
+      "triggers": [
+        "Manfred Madison",
+        "Manfred",
+        "マンフレッド・マディソン",
+        "マンフレッド"
+      ],
+      "note": "Manfred Madison: Often called 『天秤』のマンフレッド, translated as “Manfred of the Balance”",
+      "group": "Felt Camp",
+      "jp_name": "マンフレッド・マディソン"
+    },
+    {
+      "name": "Marcos Gildark",
+      "triggers": [
+        "Marcos Gildark",
+        "Marcos",
+        "マーコス・ギルダーク",
+        "マーコス"
+      ],
+      "note": "Marcos Gildark: No contractions when speaking politely, basic contractions allowed when speaking plainly.; Should likewise be courteous and well spoken",
+      "group": "Others",
+      "jp_name": "マーコス・ギルダーク"
+    },
+    {
+      "name": "Mariuli Shudraq",
+      "triggers": [
+        "Mariuli Shudraq",
+        "Mariuli",
+        "マリウリ"
+      ],
+      "note": "Mariuli Shudraq: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”",
+      "group": "People of Shudraq",
+      "jp_name": "マリウリ"
+    },
+    {
+      "name": "Medium O’Connell",
+      "triggers": [
+        "Medium O’Connell",
+        "Medium",
+        "ミディアム・オコーネル",
+        "ミディアム"
+      ],
+      "note": "Medium O’Connell: Relatively simple speaking style, tone should be laid-back; Uses “big bro” for Flop",
+      "group": "Others",
+      "jp_name": "ミディアム・オコーネル"
+    },
+    {
+      "name": "Meili Portroute",
+      "triggers": [
+        "Meili Portroute",
+        "Meili",
+        "メィリィ・ポートルート",
+        "メィリィ"
+      ],
+      "note": "Meili Portroute: Casual, innocent-but-not-really.; Uses basic contractions.; Very slight child-like way of speaking.",
+      "group": "Emilia Camp",
+      "jp_name": "メィリィ・ポートルート"
+    },
+    {
+      "name": "Melty Pristis",
+      "triggers": [
+        "Melty Pristis",
+        "Melty",
+        "メルティ・プリスティス",
+        "メルティ"
+      ],
+      "note": "Melty Pristis: Overall quite timid and polite. Meek and gentle.; Frequent stuttering matching occurrences in the source text.",
+      "group": "The Six Tongues",
+      "jp_name": "メルティ・プリスティス"
+    },
+    {
+      "name": "Mezoreia",
+      "triggers": [
+        "Mezoreia",
+        "メゾレイア"
+      ],
+      "note": "Mezoreia: No contractions whatsoever; Uses big words and grandiose wording; Replace “you” by “thou”",
+      "group": "Others",
+      "jp_name": "メゾレイア"
+    },
+    {
+      "name": "Miklotov McMahon",
+      "triggers": [
+        "Miklotov McMahon",
+        "Miklotov",
+        "マイクロトフ・マクマホン",
+        "マイクロトフ"
+      ],
+      "note": "Miklotov McMahon: First person pronoun: 私",
+      "group": "Others",
+      "jp_name": "マイクロトフ・マクマホン"
+    },
+    {
+      "name": "Miles",
+      "triggers": [
+        "Miles",
+        "マイルズ"
+      ],
+      "note": "Miles: Calls Balleroy “Lil’ Balle” (バル坊)",
+      "group": "Other Military",
+      "jp_name": "マイルズ"
+    },
+    {
+      "name": "Minerva",
+      "triggers": [
+        "Minerva",
+        "ミネルヴァ"
+      ],
+      "note": "Minerva: First person pronoun: あたし",
+      "group": "Witches of Sin",
+      "jp_name": "ミネルヴァ"
+    },
+    {
+      "name": "Mizelda Shudraq",
+      "triggers": [
+        "Mizelda Shudraq",
+        "Mizelda",
+        "ミゼルダ"
+      ],
+      "note": "Mizelda Shudraq: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Vocabulary should be relatively simple; Is referred to as “Chieftain” by some Shudraqians",
+      "group": "People of Shudraq",
+      "jp_name": "ミゼルダ"
+    },
+    {
+      "name": "Moguro Hagane",
+      "triggers": [
+        "Moguro Hagane",
+        "Moguro",
+        "モグロ・ハガネ",
+        "モグロ"
+      ],
+      "note": "Moguro Hagane: No contractions; Very rarely use verbs, very short sentences",
+      "group": "Nine Divine Generals",
+      "jp_name": "モグロ・ハガネ"
+    },
+    {
+      "name": "Murkia Vollachia",
+      "triggers": [
+        "Murkia Vollachia",
+        "Murkia",
+        "ムルキア・ヴォラキア",
+        "ムルキア"
+      ],
+      "note": "Murkia Vollachia: Referred to as “大敗帝” (Emperor of the Great Defeat)",
+      "group": "High Government and Nobility",
+      "jp_name": "ムルキア・ヴォラキア"
+    },
+    {
+      "name": "Natsuki Subaru",
+      "triggers": [
+        "Natsuki Subaru",
+        "Natsuki",
+        "Subaru",
+        "ナツキ・スバル",
+        "ナツキ"
+      ],
+      "note": "Natsuki Subaru: Relatively simple speaking style, avoid very complicated words",
+      "group": "Emilia Camp",
+      "jp_name": "ナツキ・スバル (菜月・昴)"
+    },
+    {
+      "name": "Natsumi Schwartz",
+      "triggers": [
+        "Natsumi Schwartz",
+        "Natsumi",
+        "ナツミ・シュバルツ",
+        "ナツミ"
+      ],
+      "note": "Natsumi Schwartz: Uses essentially no contractions as of Arc 10.",
+      "group": "Emilia Camp",
+      "jp_name": "ナツミ・シュバルツ"
+    },
+    {
+      "name": "Null",
+      "triggers": [
+        "Null",
+        "ヌル"
+      ],
+      "note": "Null: Also called Old Man Null",
+      "group": "Gladiator Island",
+      "jp_name": "ヌル"
+    },
+    {
+      "name": "Olbart Dunklekenn",
+      "triggers": [
+        "Olbart Dunklekenn",
+        "Olbart",
+        "オルバルト・ダンクルケン",
+        "オルバルト"
+      ],
+      "note": "Olbart Dunklekenn: Uses “young’un(s)” to refer to other people (only when 若僧 is used); Uses “masked young’un” to refer to Abel (only when 仮面の若僧 is used); “you” to be stylized as “ya”, except in “you’re” and “you’ve”",
+      "group": "Nine Divine Generals",
+      "jp_name": "オルバルト・ダンクルケン"
+    },
+    {
+      "name": "Otto Suwen",
+      "triggers": [
+        "Otto Suwen",
+        "Otto",
+        "オットー・スーウェン",
+        "オットー"
+      ],
+      "note": "Otto Suwen: Avoids any contractions entirely; Well-spoken and polite; Referred to as Ottobro by Garfiel (オットー兄ィ); Referred to as Internal Affairs Minister from time to time (内政官) by Roswaal; Referred with sama(様) by Frederica, an…",
+      "group": "Emilia Camp",
+      "jp_name": "オットー・スーウェン"
+    },
+    {
+      "name": "Pandora",
+      "triggers": [
+        "Pandora",
+        "パンドラ"
+      ],
+      "note": "Pandora: First person pronoun: 私",
+      "group": "Witches of Sin",
+      "jp_name": "パンドラ"
+    },
+    {
+      "name": "Petelgeuse Romanée-Conti",
+      "triggers": [
+        "Petelgeuse Romanée-Conti",
+        "Petelgeuse",
+        "ペテルギウス・ロマネコンティ",
+        "ペテルギウス"
+      ],
+      "note": "Petelgeuse Romanée-Conti: Whenever he does the DESU thing, bold the last word; Also called “ジュース” (translated as “Juice”) by some characters (Beatrice, Emilia, Fortuna)",
+      "group": "Sin Archbishops",
+      "jp_name": "ペテルギウス・ロマネコンティ"
+    },
+    {
+      "name": "Petra Leyte",
+      "triggers": [
+        "Petra Leyte",
+        "Petra",
+        "ペトラ・レイテ",
+        "ペトラ"
+      ],
+      "note": "Petra Leyte: Polite speech; Uses contractions but not very often (post arc 4); Very slight child like way of speaking; Refers to all the maids with “nee-sama” 姉様",
+      "group": "Emilia Camp",
+      "jp_name": "ペトラ・レイテ"
+    },
+    {
+      "name": "Priscilla Barielle",
+      "triggers": [
+        "Priscilla Barielle",
+        "Priscilla",
+        "プリシラ・バーリエル",
+        "プリシラ"
+      ],
+      "note": "Priscilla Barielle: Contractions are not used at all, not even in questions; Convey arrogance through tone and wording; Prefer “shall/shall not” to “will/will not”; Scarce use of “mine” / “mine self”; Her pronoun usually trips up MTL tools",
+      "group": "Priscilla Camp",
+      "jp_name": "プリシラ・バーリエル"
+    },
+    {
+      "name": "Puck",
+      "triggers": [
+        "Puck",
+        "パック"
+      ],
+      "note": "Puck: First person pronoun: ボク” (can snap to “俺” in very particular circumstances)",
+      "group": "Emilia Camp",
+      "jp_name": "パック"
+    },
+    {
+      "name": "Rachins Hoffman",
+      "triggers": [
+        "Rachins Hoffman",
+        "Rachins",
+        "ラチンス・ホフマン",
+        "ラチンス"
+      ],
+      "note": "Rachins Hoffman: Sometimes calls Subaru “Shitty Subaru”",
+      "group": "Felt Camp",
+      "jp_name": "ラチンス・ホフマン"
+    },
+    {
+      "name": "Ram",
+      "triggers": [
+        "Ram",
+        "ラム"
+      ],
+      "note": "Ram: Referring to herself as third person should be kept as-is; Uses some contractions such as “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Uses “Kindly” whenever “ください” is employed; Uses “Truly a…",
+      "group": "Emilia Camp",
+      "jp_name": "ラム"
+    },
+    {
+      "name": "Reborn",
+      "triggers": [
+        "Reborn",
+        "リボーン"
+      ],
+      "note": "Reborn: A rough speech pattern with cursing as appropriate. Should generally seem ticked off about most things and people.",
+      "group": "Beloved Children",
+      "jp_name": "リボーン"
+    },
+    {
+      "name": "Regulus Corneas",
+      "triggers": [
+        "Regulus Corneas",
+        "Regulus",
+        "レグルス・コルニアス",
+        "レグルス"
+      ],
+      "note": "Regulus Corneas: First person pronoun: 僕",
+      "group": "Sin Archbishops",
+      "jp_name": "レグルス・コルニアス"
+    },
+    {
+      "name": "Reid Astrea",
+      "triggers": [
+        "Reid Astrea",
+        "Reid",
+        "レイド・アストレア",
+        "レイド"
+      ],
+      "note": "Reid Astrea: First person pronoun: オレ; Ends nearly all sentences with “オメエ” or “オメエら”",
+      "group": "Others",
+      "jp_name": "レイド・アストレア"
+    },
+    {
+      "name": "Reinhard van Astrea",
+      "triggers": [
+        "Reinhard van Astrea",
+        "Reinhard",
+        "ラインハルト・ヴァン・アストレア",
+        "ラインハルト"
+      ],
+      "note": "Reinhard van Astrea: Mix of formal and casual speech; “そこまでだ” should be translated as “That will be as far as you go”; “授かった” should be translated as “I have received it” (when getting new DPs)",
+      "group": "Felt Camp",
+      "jp_name": "ラインハルト・ヴァン・アストレア"
+    },
+    {
+      "name": "Rem",
+      "triggers": [
+        "Rem",
+        "レム"
+      ],
+      "note": "Rem: Refers to herself using “Rem” pre-Arc 7; During Arc 9 used both Rem and I (likely will happen again if she regains her memories).; Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)…",
+      "group": "Emilia Camp",
+      "jp_name": "レム"
+    },
+    {
+      "name": "Ricardo Welkin",
+      "triggers": [
+        "Ricardo Welkin",
+        "Ricardo",
+        "リカード・ウェルキン",
+        "リカード"
+      ],
+      "note": "Ricardo Welkin: First person pronoun: ワイ",
+      "group": "Anastasia Camp",
+      "jp_name": "リカード・ウェルキン"
+    },
+    {
+      "name": "Rickert Hoffman",
+      "triggers": [
+        "Rickert Hoffman",
+        "Rickert",
+        "リッケルト・ホフマン",
+        "リッケルト"
+      ],
+      "note": "Rickert Hoffman: First person pronoun: 私",
+      "group": "Others",
+      "jp_name": "リッケルト・ホフマン"
+    },
+    {
+      "name": "Rom (aka Valga Cromwell)",
+      "triggers": [
+        "Rom",
+        "ロム"
+      ],
+      "note": "Rom (aka Valga Cromwell): Contractions aplenty; Often referred to as “ロム爺” (Old Man Rom)",
+      "group": "Felt Camp",
+      "jp_name": "ロム (バルガ・クロムウェル)"
+    },
+    {
+      "name": "Roswaal L. Mathers",
+      "triggers": [
+        "Roswaal L. Mathers",
+        "Roswaal",
+        "ロズワール・L・メイザース",
+        "ロズワール"
+      ],
+      "note": "Roswaal L. Mathers: Uses contractions such as “I’m” / “don’t”, etc often, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Referred to as the Head Magician of the Court (筆頭宮廷魔導師); Referred to as Ros-chi (ロズっち) by Subaru sometimes",
+      "group": "Emilia Camp",
+      "jp_name": "ロズワール・L・メイザース"
+    },
+    {
+      "name": "Rowan Segmunt",
+      "triggers": [
+        "Rowan Segmunt",
+        "Rowan",
+        "ロウアン・セグムント",
+        "ロウアン"
+      ],
+      "note": "Rowan Segmunt: Use contractions whenever possible, such as “don’t(‘cha)” / “’n”/ “(y’)ain’t”, etc, except for words that end in “-ing”; “you” to be stylized as “ya”, except in “you’re” and “you’ve”; “your(s)” to be stylized as “yer(…",
+      "group": "Others",
+      "jp_name": "ロウアン・セグムント"
+    },
+    {
+      "name": "Roy Alphard",
+      "triggers": [
+        "Roy Alphard",
+        "ロイ・アルファルド"
+      ],
+      "note": "Roy Alphard: Tends to go on a limb with multiple similar expressions separated by a comma, an example and how to render below:; <X>ね - “how <X>”; <X>よ - “so <X>”",
+      "group": "Sin Archbishops",
+      "jp_name": "ロイ・アルファルド"
+    },
+    {
+      "name": "Russell Fellow",
+      "triggers": [
+        "Russell Fellow",
+        "Russell",
+        "ラッセル・フェロー",
+        "ラッセル"
+      ],
+      "note": "Russell Fellow: Generally incredibly polite and courteous, to the point of belittling himself, well-spoken when the mask is on.; Turns cold and calculating, though still very well spoken and superficially polite, when revealing his t…",
+      "group": "The Six Tongues",
+      "jp_name": "ラッセル・フェロー"
+    },
+    {
+      "name": "Ryuzu Meyer",
+      "triggers": [
+        "Ryuzu Meyer",
+        "Ryuzu",
+        "リューズ・メイエル",
+        "リューズ"
+      ],
+      "note": "Ryuzu Meyer: Should sound like an old woman; Should refer to herself with plural pronouns post copies reveal (Arc 7 chapter that is WN only doesn’t use ワシ/ら)",
+      "group": "Emilia Camp",
+      "jp_name": "リューズ・メイエル"
+    },
+    {
+      "name": "Sakura Element",
+      "triggers": [
+        "Sakura Element",
+        "Sakura",
+        "サクラ・エレメント",
+        "サクラ"
+      ],
+      "note": "Sakura Element: Elongated vowels should follow basic rules, adding two extra vowels with no tilde.; Uses only basic contractions like I’m, you’re, etc.; Uses “chan” as an honorific with practically everyone.",
+      "group": "The Church of the Divine Dragon",
+      "jp_name": "サクラ・エレメント"
+    },
+    {
+      "name": "Satella",
+      "triggers": [
+        "Satella",
+        "サテラ"
+      ],
+      "note": "Satella: I love you.",
+      "group": "Witches of Sin",
+      "jp_name": "サテラ"
+    },
+    {
+      "name": "Schult",
+      "triggers": [
+        "Schult",
+        "シュルト"
+      ],
+      "note": "Schult: No contractions; Very formal speech, simple words preferred; Refers to almost everyone with Sama (様)",
+      "group": "Priscilla Camp",
+      "jp_name": "シュルト"
+    },
+    {
+      "name": "Sekhmet",
+      "triggers": [
+        "Sekhmet",
+        "セクメト"
+      ],
+      "note": "Sekhmet: First person pronoun: あたし",
+      "group": "Witches of Sin",
+      "jp_name": "セクメト"
+    },
+    {
+      "name": "Serena Dracroy",
+      "triggers": [
+        "Serena Dracroy",
+        "Serena",
+        "セリーナ・ドラクロイ",
+        "セリーナ"
+      ],
+      "note": "Serena Dracroy: Not very formal nor very casual",
+      "group": "High Government and Nobility",
+      "jp_name": "セリーナ・ドラクロイ"
+    },
+    {
+      "name": "Sirius Romanée-Conti",
+      "triggers": [
+        "Sirius Romanée-Conti",
+        "Sirius",
+        "シリウス・ロマネコンティ",
+        "シリウス"
+      ],
+      "note": "Sirius Romanée-Conti: First person pronoun: 私",
+      "group": "Sin Archbishops",
+      "jp_name": "シリウス・ロマネコンティ"
+    },
+    {
+      "name": "Sphinx",
+      "triggers": [
+        "Sphinx",
+        "スピンクス"
+      ],
+      "note": "Sphinx: No contractions whatsoever; Stiff and robotic, but should sound polite-ish; Has a trait of speaking like “要・X”, to be localized as “X: Required”",
+      "group": "Others",
+      "jp_name": "スピンクス"
+    },
+    {
+      "name": "Stride Vollachia",
+      "triggers": [
+        "Stride Vollachia",
+        "Stride",
+        "ストライド・ヴォラキア",
+        "ストライド"
+      ],
+      "note": "Stride Vollachia: First person pronoun: 余",
+      "group": "High Government and Nobility",
+      "jp_name": "ストライド・ヴォラキア"
+    },
+    {
+      "name": "Sylphy Elmart",
+      "triggers": [
+        "Sylphy Elmart",
+        "Sylphy",
+        "シルフィ・エルマート",
+        "シルフィ"
+      ],
+      "note": "Sylphy Elmart: Refers to anyone above her with “sama” 様",
+      "group": "Emilia Camp",
+      "jp_name": "シルフィ・エルマート"
+    },
+    {
+      "name": "Tanza",
+      "triggers": [
+        "Tanza",
+        "タンザ"
+      ],
+      "note": "Tanza: No contractions; Very formal speech",
+      "group": "Gladiator Island",
+      "jp_name": "タンザ"
+    },
+    {
+      "name": "Taritta Shudraq",
+      "triggers": [
+        "Taritta Shudraq",
+        "Taritta",
+        "タリッタ"
+      ],
+      "note": "Taritta Shudraq: Uses mostly contractions such as “I’m” / “don’t”, etc, but does not use “-in’” / “(y’)ain’t” / “’n” / “y’all”; Refers to Mizelda as “sister”",
+      "group": "People of Shudraq",
+      "jp_name": "タリッタ"
+    },
+    {
+      "name": "Tiga Rauleon",
+      "triggers": [
+        "Tiga Rauleon",
+        "Tiga",
+        "ティーガ・ラウレオン",
+        "ティーガ"
+      ],
+      "note": "Tiga Rauleon: Uses only basic contractions like I’m, you’re, etc.; Feels quite laidback and friendly, while still having a bit of distance.; He and Subaru call each other “my friend” (マイフレンド), which should be underlined like any ot…",
+      "group": "The Church of the Divine Dragon",
+      "jp_name": "ティーガ・ラウレオン"
+    },
+    {
+      "name": "Todd Fang",
+      "triggers": [
+        "Todd Fang",
+        "Todd",
+        "トッド・ファング",
+        "トッド"
+      ],
+      "note": "Todd Fang: Relatively simple speaking style, avoid very complicated words; “せーのっ” to be done as “One, two aaand three!”",
+      "group": "Other Military",
+      "jp_name": "トッド・ファング"
+    },
+    {
+      "name": "Tornel",
+      "triggers": [
+        "Tornel",
+        "トルネル"
+      ],
+      "note": "Tornel: First person pronoun: 僕",
+      "group": "Beloved Children",
+      "jp_name": "トルネル"
+    },
+    {
+      "name": "Toto",
+      "triggers": [
+        "Toto",
+        "トト"
+      ],
+      "note": "Toto: Style like Yorna maybe",
+      "group": "Felt Camp",
+      "jp_name": "トト"
+    },
+    {
+      "name": "Typhon",
+      "triggers": [
+        "Typhon",
+        "テュフォン"
+      ],
+      "note": "Typhon: First person pronoun: テュフォン",
+      "group": "Witches of Sin",
+      "jp_name": "テュフォン"
+    },
+    {
+      "name": "Ubilk",
+      "triggers": [
+        "Ubilk",
+        "ウビールク"
+      ],
+      "note": "Ubilk: Relatively simple speaking style, tone should be laid-back; Hair color should be referred to as “ashen” (灰色)",
+      "group": "High Government and Nobility",
+      "jp_name": "ウビールク"
+    },
+    {
+      "name": "Utakata Shudraq",
+      "triggers": [
+        "Utakata Shudraq",
+        "Utakata",
+        "ウタカタ"
+      ],
+      "note": "Utakata Shudraq: Refers to herself as “Uu”; Casual speech and very childlike, vocabulary should be as simple as possible; Calls everyone by the first syllable of their name + the vowel of that syllable",
+      "group": "People of Shudraq",
+      "jp_name": "ウタカタ"
+    },
+    {
+      "name": "Vague Adgard",
+      "triggers": [
+        "Vague Adgard",
+        "Vague",
+        "ヴェイグ・アドガルド",
+        "ヴェイグ"
+      ],
+      "note": "Vague Adgard: Should use either “in my eminence” or “this one” as his pronoun.; Called 狂皇子, translated as “the Mad Prince”; Calls spirits “汚穢”, “filth”",
+      "group": "Gusteko",
+      "jp_name": "ヴェイグ・アドガルド"
+    },
+    {
+      "name": "Vincent Vollachia (aka Abel)",
+      "triggers": [
+        "Vincent Vollachia",
+        "Vincent",
+        "ヴィンセント・ヴォラキア",
+        "ヴィンセント"
+      ],
+      "note": "Vincent Vollachia (aka Abel): Contractions are not used at all, not even in questions; “Shall” rather than “will”; Convey arrogance through tone and wording; Prefer “shall/shan’t” to “will/will not”; In Arc 8, his speaker tag is “Vincent:”, regard…",
+      "group": "High Government and Nobility",
+      "jp_name": "ヴィンセント・ヴォラキア (アベル)"
+    },
+    {
+      "name": "Viva",
+      "triggers": [
+        "Viva",
+        "ヴィヴァ"
+      ],
+      "note": "Viva: Referred to as “『腑分け』のヴィヴァ” (Viva the Dissector)",
+      "group": "Others",
+      "jp_name": "ヴィヴァ"
+    },
+    {
+      "name": "Volcanica",
+      "triggers": [
+        "Volcanica",
+        "ボルカニカ"
+      ],
+      "note": "Volcanica: No contractions whatsoever; Uses big words and grandiose wording; Replace “you” by “thou”",
+      "group": "Others",
+      "jp_name": "ボルカニカ"
+    },
+    {
+      "name": "Weitz Rogen",
+      "triggers": [
+        "Weitz Rogen",
+        "Weitz",
+        "ヴァイツ・ログン",
+        "ヴァイツ"
+      ],
+      "note": "Weitz Rogen: Likes to curse here and there, rough language; Called Tattooed (刺青) in narration should be “The tattooed man” or “The man with the tattoos” when used; Refers to Subaru with “小僧” should be written as “kid”",
+      "group": "Gladiator Island",
+      "jp_name": "ヴァイツ・ログン"
+    },
+    {
+      "name": "Wilhelm van Astrea (née Trias)",
+      "triggers": [
+        "Wilhelm van Astrea",
+        "Wilhelm",
+        "ヴィルヘルム・ヴァン・アストレア",
+        "ヴィルヘルム"
+      ],
+      "note": "Wilhelm van Astrea (née Trias): No contractions, extremely polite speech",
+      "group": "Crusch Camp",
+      "jp_name": "ヴィルヘルム・ヴァン・アストレア (ヴィルヘルム・トリアス)"
+    },
+    {
+      "name": "Wolf",
+      "triggers": [
+        "Wolf",
+        "ウォルフ"
+      ],
+      "note": "Wolf: Quite rough and rude, often quite nasty towards others.; Likes to yap.; Can often have sudden swings in emotions.; Laugh should be styled as “Kuhahaha”, matching the number of times “ha” appears in the Japanese.",
+      "group": "The Six Tongues",
+      "jp_name": "ウォルフ"
+    },
+    {
+      "name": "Yae Tenzen",
+      "triggers": [
+        "Yae Tenzen",
+        "ヤエ・テンゼン"
+      ],
+      "note": "Yae Tenzen: Uses basic contractions sometimes; Very flirty and playful demeanor; Tildes are to split words up rather than being moved towards the end of words; Refers to Priscilla with “奥様”, which should be translated as “Madam”…",
+      "group": "Priscilla Camp",
+      "jp_name": "ヤエ・テンゼン"
+    },
+    {
+      "name": "Yorna Mishigure",
+      "triggers": [
+        "Yorna Mishigure",
+        "Yorna",
+        "ヨルナ・ミシグレ",
+        "ヨルナ"
+      ],
+      "note": "Yorna Mishigure: Very casual and laid-back speech; Uses of “主” for Abel should be TL’d as “My Lord”",
+      "group": "Nine Divine Generals",
+      "jp_name": "ヨルナ・ミシグレ"
+    },
+    {
+      "name": "Zikr Osman",
+      "triggers": [
+        "Zikr Osman",
+        "Zikr",
+        "ズィクル・オスマン",
+        "ズィクル"
+      ],
+      "note": "Zikr Osman: Avoids contractions for the most part, using “I’m” / “don’t” only, and scarcely at that; Polite speech, not very verbose nor too flowery; Refers to most woman with 嬢 should be localized as “Miss”",
+      "group": "Other Military",
+      "jp_name": "ズィクル・オスマン"
+    }
+  ]
+}

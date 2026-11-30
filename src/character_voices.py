@@ -1,7 +1,9 @@
 """Dynamic Re:Zero character speech-style hints injected only when a character appears in a chunk."""
 
+import json
 import re
-from typing import List, Tuple
+from pathlib import Path
+from typing import List, Optional, Tuple
 
 # (canonical_name, triggers, concise Turkish voice guidance)
 CHARACTER_VOICE_PROFILES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (
@@ -170,9 +172,54 @@ def _compile_trigger(trigger: str) -> re.Pattern:
     return re.compile(rf"\b{re.escape(trigger)}\b")
 
 
+def _load_external_voice_profiles(
+    json_path: Optional[Path] = None,
+) -> Tuple[Tuple[str, Tuple[str, ...], str], ...]:
+    """Load auto-synced WCT Manual of Style character profiles without overriding curated Turkish profiles."""
+    path = json_path if json_path is not None else (Path(__file__).resolve().parents[1] / "character_voices.json")
+    if not path.is_file():
+        return ()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return ()
+    raw_chars = payload.get("characters") if isinstance(payload, dict) else None
+    if not isinstance(raw_chars, list):
+        return ()
+
+    curated_triggers = {
+        t.lower()
+        for _name, triggers, _note in CHARACTER_VOICE_PROFILES
+        for t in triggers
+    }
+    curated_names = {name.lower() for name, _t, _n in CHARACTER_VOICE_PROFILES}
+
+    extras: List[Tuple[str, Tuple[str, ...], str]] = []
+    for item in raw_chars:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        note = str(item.get("note") or "").strip()
+        triggers_raw = item.get("triggers")
+        if not name or not note or not isinstance(triggers_raw, list):
+            continue
+        triggers = tuple(str(t).strip() for t in triggers_raw if str(t).strip())
+        if not triggers:
+            continue
+        # Skip characters already covered by curated Turkish voice profiles.
+        if name.lower() in curated_names or any(t.lower() in curated_triggers for t in triggers):
+            continue
+        extras.append((name, triggers, note))
+    return tuple(extras)
+
+
+ALL_CHARACTER_VOICE_PROFILES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (
+    CHARACTER_VOICE_PROFILES + _load_external_voice_profiles()
+)
+
 _COMPILED_VOICE_PROFILES: Tuple[Tuple[str, Tuple[re.Pattern, ...], str], ...] = tuple(
     (name, tuple(_compile_trigger(t) for t in triggers), note)
-    for name, triggers, note in CHARACTER_VOICE_PROFILES
+    for name, triggers, note in ALL_CHARACTER_VOICE_PROFILES
 )
 
 

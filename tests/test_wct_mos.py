@@ -5,6 +5,8 @@ import unittest
 from tools.sync_wct_mos import (
     MoSEntry,
     compare_mos_with_glossary,
+    export_character_voices_json,
+    parse_wct_character_index,
     parse_wct_mos_html,
 )
 
@@ -63,6 +65,42 @@ class WCTManualOfStyleTests(unittest.TestCase):
         self.assertEqual(report["bridge_add_jp"][0]["add_key"], "コル・レオニス")
         self.assertEqual(report["bridge_add_en_count"], 1)  # Great Forest of Elior
         self.assertEqual(report["missing_both_count"], 1)  # Great Sage
+
+    def test_parse_character_index_filters_placeholders_and_loads_into_runtime(self):
+        sample_char_html = """
+        <html><body>
+        <h1>Character Index</h1>
+        <h2>Lugunica</h2>
+        <h3>Emilia Camp</h3>
+        <h4>Annerose Miload</h4>
+        <p>Name in Japanese: アンネローゼ・ミロード</p>
+        <p>English speech quirks:</p>
+        <li>No contractions</li>
+        <li>Polite and formal speech</li>
+        <p>Notes:</p>
+        <li>Refers to Emilia with Emilly</li>
+        <h4>Placeholder Guy (WIP)</h4>
+        <p>English speech quirks:</p>
+        <li>X</li>
+        <li>Y</li>
+        </body></html>
+        """
+        parsed = parse_wct_character_index(sample_char_html)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0].name, "Annerose Miload")
+        self.assertIn("Annerose", parsed[0].triggers)
+        self.assertIn("アンネローゼ", parsed[0].triggers)
+        self.assertIn("Polite and formal speech", parsed[0].note)
+
+        # Verify runtime character_voices loads >100 total profiles and matches WCT characters
+        from src.character_voices import ALL_CHARACTER_VOICE_PROFILES, build_character_voice_context
+        self.assertGreater(len(ALL_CHARACTER_VOICE_PROFILES), 100)
+        ctx = build_character_voice_context("Annerose smiled politely and spoke to Berstetz.")
+        self.assertIn("Annerose Miload:", ctx)
+        self.assertIn("Berstetz Fondalfon:", ctx)
+        # Curated Turkish profile for Subaru must remain primary (not overwritten by English MoS)
+        ctx_subaru = build_character_voice_context("Subaru chuckled.")
+        self.assertIn("Modern, samimi", ctx_subaru)
 
 
 if __name__ == "__main__":

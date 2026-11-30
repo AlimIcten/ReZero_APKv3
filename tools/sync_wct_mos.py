@@ -55,6 +55,225 @@ class MoSEntry:
     notes: str = ""
 
 
+@dataclass(frozen=True)
+class CharacterVoiceEntry:
+    name: str
+    triggers: Tuple[str, ...]
+    note: str
+    group: str = ""
+    jp_name: str = ""
+
+
+_H4_RE = re.compile(r"<h4\b[^>]*>(.*?)</h4>", re.S | re.I)
+_BLOCK_LINE_RE = re.compile(r"<(?:p|li)\b[^>]*>(.*?)</(?:p|li)>", re.S | re.I)
+_NON_NAME_TRIGGERS = frozenset({
+    "the", "and", "old", "man", "boy", "girl", "king", "queen", "lord", "lady",
+    "sir", "mad", "red", "blue", "black", "white", "big", "little", "great",
+    "witch", "dragon", "spirit", "knight", "emperor", "general", "copy", "copies",
+    "wip", "arc", "none", "unknown", "other", "others", "unnamed", "chief",
+    "captain", "master", "child", "father", "mother", "sister", "brother",
+})
+_NOISE_QUIRK_PREFIXES = (
+    "first person pronoun",
+    "second person pronoun",
+    "third person pronoun",
+    "japanese speech quirks",
+    "english speech quirks",
+    "name in japanese",
+    "notes",
+    "tbd",
+    "wip",
+    "n/a",
+)
+
+
+def _clean_character_title(raw: str) -> str:
+    txt = _clean_html_text(raw)
+    # Remove trailing (WIP), (Arc 7), (Copy/ies) annotations for canonical name
+    txt = re.sub(r"\s*\((?:WIP|Arc\s*\d+[^)]*|Copy/ies)\)\s*", " ", txt, flags=re.I)
+    txt = _WS_RE.sub(" ", txt).strip(" /-–—")
+    return txt
+
+
+def _build_character_triggers(name: str, jp_name: str) -> Tuple[str, ...]:
+    triggers: List[str] = []
+    # Split slash-separated aliases like "Louis Arneb / Spica"
+    for alias in re.split(r"\s*/\s*", name):
+        clean_alias = re.sub(r"\s*\([^)]*\)\s*", " ", alias).strip(" \"'“”")
+        if len(clean_alias) >= 3 and clean_alias.lower() not in _NON_NAME_TRIGGERS:
+            triggers.append(clean_alias)
+        # Add first name if distinctive enough (>= 4 chars)
+        parts = [p.strip(".,\"'“”") for p in clean_alias.split() if p.strip(".,\"'“”")]
+        if len(parts) >= 2:
+            first = parts[0]
+            if len(first) >= 4 and first.lower() not in _NON_NAME_TRIGGERS:
+                triggers.append(first)
+            # For Japanese order like "Natsuki Subaru", also consider second token
+            last = parts[-1]
+            if len(last) >= 4 and last.lower() not in _NON_NAME_TRIGGERS and first.lower() in ("natsuki", "karsten", "astrea", "mathers"):
+                triggers.append(last)
+
+    if jp_name:
+        clean_jp = re.sub(r"\s*\([^)]*\)\s*", " ", jp_name).strip()
+        for jp_alias in re.split(r"[,、/]", clean_jp):
+            jp_a = jp_alias.strip(" \"'“”『』「」")
+            if len(jp_a) >= 2 and _JP_CHAR_RE.search(jp_a):
+                triggers.append(jp_a)
+                if "・" in jp_a:
+                    first_jp = jp_a.split("・", 1)[0].strip()
+                    if len(first_jp) >= 3:
+                        triggers.append(first_jp)
+
+    return tuple(dict.fromkeys(triggers))
+
+
+def parse_wct_character_index(raw_html: str) -> List[CharacterVoiceEntry]:
+    """Parse all H4 character voice profiles from WCT Manual of Style's Character Index."""
+    marker = raw_html.rfind("Character Index")
+    if marker == -1:
+        return []
+    section_html = raw_html[marker:]
+
+    entries: List[CharacterVoiceEntry] = []
+    seen_names = set()
+
+    # Track current h2/h3 group alongside h4 character blocks
+    heading_re = re.compile(r"<(h[2-4])\b[^>]*>(.*?)</\1>", re.S | re.I)
+    matches = list(heading_re.finditer(section_html))
+    cur_h2 = ""
+    cur_h3 = ""
+
+    for idx, match in enumerate(matches):
+        tag = match.group(1).lower()
+        title = _clean_html_text(match.group(2))
+        if tag == "h2":
+            cur_h2 = title
+            cur_h3 = ""
+            continue
+        if tag == "h3":
+            cur_h3 = title
+            continue
+        if tag != "h4" or not title:
+            continue
+
+        canonical = _clean_character_title(title)
+        if not canonical or canonical.lower() in seen_names:
+            continue
+
+        block_start = match.end()
+        block_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(section_html)
+        block_html = section_html[block_start:block_end]
+
+        lines = []
+        for raw_line in _BLOCK_LINE_RE.findall(block_html):
+            clean = _clean_html_text(raw_line)
+            if clean:
+                lines.append(clean)
+
+        jp_name = ""
+        mode = ""
+        jp_quirks: List[str] = []
+        en_quirks: List[str] = []
+        notes: List[str] = []
+
+        for line in lines:
+            low = line.lower().strip()
+            if low.startswith("name in japanese:"):
+                jp_name = line.split(":", 1)[1].strip()
+                continue
+            if low.startswith("japanese speech quirks"):
+                mode = "jp"
+                continue
+            if low.startswith("english speech quirks"):
+                mode = "en"
+                continue
+            if low.startswith("notes"):
+                mode = "notes"
+                rest = line.split(":", 1)[1].strip() if ":" in line else ""
+                if rest:
+                    notes.append(rest)
+                continue
+
+            # Skip empty template lines like 'Second person pronoun/s – “”' or placeholder X/Y
+            if re.search(r'[–—-]\s*[“""]?\s*[”""]?$', line):
+                continue
+            if low in ("n/a", "none", "tbd", "wip", "-", "x", "y", "z", "?", "???") or len(line.strip(" .,-")) <= 2:
+                continue
+
+            if mode == "en":
+                en_quirks.append(line)
+            elif mode == "notes":
+                notes.append(line)
+            elif mode == "jp":
+                # Keep pronoun/catchphrase lines that actually contain content
+                if "pronoun" in low:
+                    val = re.split(r"[–—:-]", line, maxsplit=1)[-1].strip(" “”\"'")
+                    if val and _JP_CHAR_RE.search(val):
+                        jp_quirks.append(f"{line.split('–')[0].strip()}: {val}")
+                elif not low.startswith(_NOISE_QUIRK_PREFIXES):
+                    jp_quirks.append(line)
+
+        # Build concise, high-signal voice guideline (max ~220 chars)
+        guidance_parts: List[str] = []
+        for q in en_quirks[:4]:
+            if len(q) <= 120:
+                guidance_parts.append(q)
+        for n in notes[:3]:
+            if len(n) <= 120 and any(
+                kw in n.lower()
+                for kw in ("refer", "call", "speak", "speech", "polite", "formal", "rude", "archaic", "tone", "accent", "pronoun", "manner", "voice", "address")
+            ):
+                guidance_parts.append(n)
+        if not guidance_parts and jp_quirks:
+            guidance_parts.extend(jp_quirks[:2])
+
+        if not guidance_parts:
+            continue
+
+        triggers = _build_character_triggers(canonical, jp_name)
+        if not triggers:
+            continue
+
+        joined = "; ".join(dict.fromkeys(guidance_parts))
+        if len(joined) > 220:
+            joined = joined[:217].rstrip(" ;,") + "…"
+        note_text = f"{canonical}: {joined}"
+
+        seen_names.add(canonical.lower())
+        entries.append(
+            CharacterVoiceEntry(
+                name=canonical,
+                triggers=triggers,
+                note=note_text,
+                group=cur_h3 or cur_h2,
+                jp_name=jp_name,
+            )
+        )
+    return entries
+
+
+def export_character_voices_json(entries: List[CharacterVoiceEntry], dest_path: Path) -> Dict[str, object]:
+    """Write deterministic character_voices.json payload for runtime loading."""
+    ordered = sorted(entries, key=lambda e: e.name.lower())
+    payload = {
+        "schema_version": 1,
+        "source": "WCT Manual of Style (Character Index)",
+        "characters": [
+            {
+                "name": e.name,
+                "triggers": list(e.triggers),
+                "note": e.note,
+                "group": e.group,
+                "jp_name": e.jp_name,
+            }
+            for e in ordered
+        ],
+    }
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    dest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
 def _clean_html_text(raw: str) -> str:
     # Preserve line breaks from <br> / </p> as separator before collapsing whitespace.
     text = re.sub(r"<br\s*/?>|</p>", " / ", raw, flags=re.I)
@@ -255,9 +474,11 @@ def compare_mos_with_glossary(entries: List[MoSEntry], glossary: Dict[str, Dict[
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Audit WCT Manual of Style against glossary.json")
+    parser = argparse.ArgumentParser(description="Audit WCT Manual of Style against glossary.json and sync character voices")
     parser.add_argument("--html-file", type=Path, default=None, help="Read saved MoS HTML instead of fetching")
     parser.add_argument("--glossary", type=Path, default=ROOT / "glossary.json")
+    parser.add_argument("--voices-out", type=Path, default=ROOT / "character_voices.json")
+    parser.add_argument("--sync-voices", action="store_true", help="Export WCT Character Index profiles into character_voices.json")
     parser.add_argument("--report", type=Path, default=None, help="Write JSON comparison report to path")
     args = parser.parse_args(argv)
 
@@ -269,6 +490,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     entries = parse_wct_mos_html(raw_html)
     glossary = json.loads(args.glossary.read_text(encoding="utf-8"))
     report = compare_mos_with_glossary(entries, glossary)
+
+    if args.sync_voices:
+        voices = parse_wct_character_index(raw_html)
+        export_character_voices_json(voices, args.voices_out)
+        report["synced_character_voices"] = len(voices)
 
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
