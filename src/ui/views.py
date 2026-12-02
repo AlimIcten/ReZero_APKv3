@@ -613,6 +613,7 @@ class TOCView(ControllerScreen):
 class LibraryView(ControllerScreen):
     def build_content(self):
         self._entries = []
+        self._omnibus_entries = []
         self._filter = 'all'
         self._popup = None
         self._built = False
@@ -640,21 +641,28 @@ class LibraryView(ControllerScreen):
                                          size_hint_y=None, height=dp(48), radius_val=dp(14))
         self.search_input.ti.bind(text=lambda *_: self.controller.queue_library_filter())
         root.add_widget(self.search_input)
-        filters = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        filters = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(6))
         self.filter_buttons = {}
-        for name, title in (('all', 'Tümü'), ('completed', 'Tamam'), ('incomplete', 'Yarım')):
+        for name, title in (('all', 'Tümü'), ('completed', 'Tamam'), ('incomplete', 'Yarım'), ('omnibus', 'Omnibus')):
             button = ModernButton(
-                text=title, font_size='12sp',
+                text=title, font_size='11sp',
                 btn_color=C_PRIMARY_CONTAINER if name == self._filter else C_CARD,
                 border_color=C_TRANSPARENT if name == self._filter else C_HAIRLINE,
                 radius_val=dp(20), visual_inset=dp(5),
+                shorten=True, shorten_from='right', max_lines=1,
             )
+            button.bind(size=lambda w, v: setattr(w, 'text_size', (max(1, v[0] - dp(8)), v[1])))
             button.bind(on_press=lambda _, name=name: self.set_filter(name))
             filters.add_widget(button)
             self.filter_buttons[name] = button
         root.add_widget(filters)
         self.empty_label = FlowLabel(text='', color=C_MUTED)
         root.add_widget(self.empty_label)
+        self._btn_create_omnibus = ModernButton(
+            text="Yeni Omnibus Oluştur", font_size='13sp',
+            btn_color=C_PRIMARY, size_hint_y=None, height=dp(48), radius_val=dp(20),
+        )
+        self._btn_create_omnibus.bind(on_release=lambda *_: self.controller._on_open_omnibus_picker())
         self._library_rv = style_scrollview(RecycleView(do_scroll_x=False))
         self.list_layout = RecycleBoxLayout(
             default_size=(None, dp(48) + sp(76)),
@@ -680,15 +688,18 @@ class LibraryView(ControllerScreen):
         root = self._content_root
         compact = self.height < dp(240)
         if compact:
-            for widget in (self._heading, self._lib_summary_label, self.empty_label):
+            for widget in (self._heading, self._lib_summary_label, self.empty_label, self._btn_create_omnibus):
                 if widget.parent is root:
                     root.remove_widget(widget)
         else:
             if self.empty_label.parent is None:
-                root.add_widget(self.empty_label, index=1)
+                rv_idx = root.children.index(self._library_rv) if self._library_rv in root.children else 0
+                root.add_widget(self.empty_label, index=rv_idx + 1)
             for widget in (self._lib_summary_label, self._heading):
                 if widget.parent is None:
                     root.add_widget(widget, index=len(root.children))
+            if self._filter == 'omnibus':
+                self.apply_filters(reset_scroll=False)
 
     @property
     def lib_summary_label(self):
@@ -708,8 +719,15 @@ class LibraryView(ControllerScreen):
     def on_pre_enter(self, *args):
         self._ensure_content()
 
-    def set_records(self, entries):
+    def set_records(self, entries, omnibus_entries=None):
         self._entries = entries
+        if omnibus_entries is not None:
+            self._omnibus_entries = list(omnibus_entries)
+        if self._built:
+            self.apply_filters(reset_scroll=False)
+
+    def set_omnibus_records(self, omnibus_entries):
+        self._omnibus_entries = list(omnibus_entries)
         if self._built:
             self.apply_filters(reset_scroll=False)
 
@@ -726,20 +744,50 @@ class LibraryView(ControllerScreen):
     def apply_filters(self, dt=0, *, reset_scroll=True):
         if not self._built:
             return
-        from .library import filter_entries
-        visible = filter_entries(self._entries, self.search_input.text, self._filter)
+        from .library import filter_entries, filter_omnibus_entries
         total = len(self._entries)
         completed = sum(entry.complete for entry in self._entries)
-        self.library_rv.data = [entry.data for entry in visible]
+        omni_total = len(self._omnibus_entries)
+        query = self.search_input.text
         self.filter_buttons['all'].text = f'Tümü ({total})'
         self.filter_buttons['completed'].text = f'Tamam ({completed})'
         self.filter_buttons['incomplete'].text = f'Yarım ({total - completed})'
-        self.lib_summary_label.text = (
-            f'Gösterilen {len(visible)} / {total} kayıt' if self.search_input.text.strip()
-            else f'Toplam {total} kayıt · Tamam {completed} · Yarım {total - completed}'
-        )
-        self.empty_label.text = ('' if visible else 'Eşleşen bölüm yok.' if total
-                                 else 'Henüz geçerli bir bölüm kaydı yok.')
+        self.filter_buttons['omnibus'].text = f'Omnibus ({omni_total})'
+
+        if self._filter == 'omnibus':
+            visible = filter_omnibus_entries(self._omnibus_entries, query)
+            new_data = [entry.data for entry in visible]
+            if self.library_rv.data != new_data:
+                self.library_rv.data = new_data
+            self.lib_summary_label.text = (
+                f'Gösterilen {len(visible)} / {omni_total} Omnibus kitap'
+                if query.strip()
+                else f'Toplam {omni_total} Omnibus kitap'
+            )
+            self.empty_label.text = (
+                '' if visible
+                else 'Eşleşen Omnibus bulunamadı.' if omni_total
+                else 'Henüz oluşturulmuş Omnibus EPUB yok.'
+            )
+            show_create_btn = (not visible) and (not query.strip())
+            if show_create_btn and self._btn_create_omnibus.parent is None and self.height >= dp(240):
+                rv_idx = self._content_root.children.index(self.library_rv) if self.library_rv in self._content_root.children else 0
+                self._content_root.add_widget(self._btn_create_omnibus, index=rv_idx + 1)
+            elif (not show_create_btn) and self._btn_create_omnibus.parent is self._content_root:
+                self._content_root.remove_widget(self._btn_create_omnibus)
+        else:
+            if self._btn_create_omnibus.parent is self._content_root:
+                self._content_root.remove_widget(self._btn_create_omnibus)
+            visible = filter_entries(self._entries, query, self._filter)
+            new_data = [entry.data for entry in visible]
+            if self.library_rv.data != new_data:
+                self.library_rv.data = new_data
+            self.lib_summary_label.text = (
+                f'Gösterilen {len(visible)} / {total} kayıt' if query.strip()
+                else f'Toplam {total} kayıt · Tamam {completed} · Yarım {total - completed}'
+            )
+            self.empty_label.text = ('' if visible else 'Eşleşen bölüm yok.' if total
+                                     else 'Henüz geçerli bir bölüm kaydı yok.')
         if reset_scroll:
             self.library_rv.scroll_y = 1
 
@@ -815,6 +863,26 @@ class LibraryView(ControllerScreen):
             self._choice('Kaydı Sil…', lambda: choose('delete'), C_DANGER),
         ]
         self._open_popup(text, buttons, close_label='Kapat')
+
+    def show_omnibus_actions(self, record, choose):
+        src_lbl = 'WCT' if record.source_type == 'wct' else ('Syosetu' if record.source_type == 'syosetu' else 'EPUB')
+        arc_part = f' · Arc {record.arc_number}' if record.arc_number > 0 else ''
+        text = f'{src_lbl}{arc_part} · Omnibus EPUB\n\n{record.title}\n\n{record.filename}'
+        can_rebuild = record.arc_number > 0 and record.source_type in ('wct', 'syosetu')
+        buttons = [
+            self._choice('Oku (Harici EPUB)', lambda: choose('read'), C_PRIMARY),
+            self._choice('EPUB Paylaş', lambda: choose('share'), C_PRIMARY_CONTAINER),
+            self._choice('Yeniden Oluştur (Güncelle)', lambda: choose('rebuild'), C_SURFACE_CONTAINER, not can_rebuild),
+            self._choice('Omnibus Dosyasını Sil…', lambda: choose('delete'), C_DANGER),
+        ]
+        self._open_popup(text, buttons, close_label='Kapat')
+
+    def show_omnibus_delete_confirmation(self, record, confirm):
+        text = (
+            f'{record.title}\n\n{record.filename}\n\n'
+            'Bu Omnibus EPUB dosyası silinsin mi? Tekil bölüm çeviri kayıtları korunur.'
+        )
+        self._open_popup(text, [self._choice('Dosyayı Sil', confirm, C_DANGER)], close_label='Vazgeç')
 
     def show_delete_confirmation(self, summary, confirm):
         src_lbl = 'WCT' if summary.source_type == 'wct' else 'Syosetu'

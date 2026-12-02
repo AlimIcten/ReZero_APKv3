@@ -640,11 +640,23 @@ class Disclosure(CardBox):
 
 
 def style_scrollview(view):
-    """Apply subtle Material 3 dark scrollbar styling consistently."""
+    """Apply subtle Material 3 dark scrollbar styling and smooth scroll physics consistently."""
     view.bar_width = dp(3)
     view.bar_margin = dp(2)
     view.bar_color = (*C_MUTED[:3], 0.38)
     view.bar_inactive_color = (*C_MUTED[:3], 0.08)
+    view.scroll_distance = max(dp(8), 8.0)
+    view.scroll_timeout = 180
+    for attr in ('effect_y', 'effect_x'):
+        eff = getattr(view, attr, None)
+        if eff is not None and hasattr(eff, 'friction'):
+            eff.friction = 0.032
+            if hasattr(eff, 'edge_damping'):
+                eff.edge_damping = 0.28
+            if hasattr(eff, 'spring_constant'):
+                eff.spring_constant = 2.8
+            if hasattr(eff, 'min_velocity'):
+                eff.min_velocity = 0.4
     return view
 
 
@@ -1000,6 +1012,7 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
     is_read = BooleanProperty(False)
     progress_percent = NumericProperty(0)
     source_label = StringProperty('')
+    entry_kind = StringProperty('chapter')
 
     def __init__(self, **kwargs):
         kwargs.setdefault('height', dp(48) + sp(76))
@@ -1128,7 +1141,7 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
             chapter_id='', chapter_key='', source_type='', arc_number=0,
             head_text='', identity_text='', sub_text='', badge_text='',
             status_color=C_MUTED, can_read=False, is_read=False,
-            progress_percent=0, source_label='',
+            progress_percent=0, source_label='', entry_kind='chapter',
             action_callback=None, record_token=None,
         )
         values.update(data)

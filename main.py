@@ -515,7 +515,7 @@ class EMTAppLayout(BoxLayout):
                         pass
 
             lib_filter = str(settings.get("ui_library_filter") or "").strip().lower()
-            if lib_filter in ("all", "completed", "incomplete"):
+            if lib_filter in ("all", "completed", "incomplete", "omnibus"):
                 self.library_screen._filter = lib_filter
                 if getattr(self.library_screen, "_built", False):
                     for key, button in self.library_screen.filter_buttons.items():
@@ -722,11 +722,21 @@ class EMTAppLayout(BoxLayout):
             self.models_screen.dismiss_actions()
         if getattr(self, '_reader_modal', None) is not None and self._reader_modal.is_open:
             self._reader_modal.dismiss()
-        try:
-            Window.release_all_keyboards()
-        except Exception:
-            pass
-        self.sm.current = tab_name
+        if getattr(self, '_ime_height', 0) > 0 or getattr(Window, 'keyboard_height', 0) > 0:
+            try:
+                Window.release_all_keyboards()
+            except Exception:
+                pass
+        else:
+            # Release focus only if an input currently owns the keyboard.
+            for w in getattr(Window, '_keyboards', ()):
+                try:
+                    Window.release_all_keyboards()
+                except Exception:
+                    pass
+                break
+        if self.sm.current != tab_name:
+            self.sm.current = tab_name
         self._sync_header_for_tab(tab_name)
         self._update_compact_frame()
         if tab_name == 'translate':
@@ -734,7 +744,8 @@ class EMTAppLayout(BoxLayout):
         for name, button in (('translate', self.tab_btn_translate), ('toc', self.tab_btn_toc),
                              ('gallery', self.tab_btn_gallery), ('library', self.tab_btn_library),
                              ('models', self.tab_btn_models), ('settings', self.tab_btn_settings)):
-            button.active = name == tab_name
+            if button.active != (name == tab_name):
+                button.active = name == tab_name
         if tab_name == "toc":
             self.refresh_toc_view_from_cache()
         elif tab_name == "gallery":
@@ -744,7 +755,13 @@ class EMTAppLayout(BoxLayout):
         elif tab_name == "models":
             self.refresh_glossary_list()
         elif tab_name == "settings":
-            self.refresh_battery_permission_ui()
+            if platform == "android":
+                now_ts = time.monotonic()
+                if now_ts - getattr(self, '_last_battery_ui_ts', 0.0) >= 4.0:
+                    self._last_battery_ui_ts = now_ts
+                    self._ui_jobs.schedule(lambda _dt: self.refresh_battery_permission_ui(), 0)
+            else:
+                self.refresh_battery_permission_ui()
             if self.settings_screen.models_disclosure.expanded:
                 self.refresh_models_list()
 
@@ -789,12 +806,25 @@ class EMTAppLayout(BoxLayout):
             return f"Arc {arc} · Light Novel Cilt {volumes[0]}"
         return f"Arc {arc} · Light Novel Cilt {volumes[0]}–{volumes[-1]} ({len(volumes)} cilt)"
 
-    def refresh_gallery_from_cache(self):
+    def refresh_gallery_from_cache(self, *, force: bool = False):
         repo = self.services.get_illustration_repository()
         catalog = repo.get_cached_arc(self.gallery_selected_arc)
-        self._gallery_items = list(catalog.items)
         if self.gallery_selected_volume is not None and self.gallery_selected_volume not in catalog.volumes:
             self.gallery_selected_volume = None
+        items = catalog.items
+        sig = (
+            self.gallery_selected_arc,
+            self.gallery_selected_volume,
+            getattr(catalog, "fetched_at", None),
+            tuple(catalog.volumes),
+            len(items),
+            items[0].thumb_url if items else "",
+            items[-1].thumb_url if items else "",
+        )
+        if not force and getattr(self, "_last_gallery_render_sig", None) == sig:
+            return
+        self._last_gallery_render_sig = sig
+        self._gallery_items = list(items)
         self._render_gallery_items(catalog.volumes)
 
     def _render_gallery_items(self, volumes: List[int], subtitle: Optional[str] = None):
@@ -962,7 +992,7 @@ class EMTAppLayout(BoxLayout):
                     if not self._ui_alive:
                         return
                     if self.gallery_selected_arc == arc:
-                        self.refresh_gallery_from_cache()
+                        self.refresh_gallery_from_cache(force=True)
                     if count > 0:
                         self.update_status(f"Arc {arc}: {count} ilüstrasyon ({len(vols)} cilt) hazır.")
                     else:
@@ -1075,9 +1105,10 @@ class EMTAppLayout(BoxLayout):
     def _on_clear_illustration_cache(self):
         cache = self.services.get_illustration_cache()
         removed = cache.clear()
+        self._last_gallery_render_sig = None
         self.update_status(f"Görsel önbelleği temizlendi ({removed} dosya silindi).")
         if self.sm.current == "gallery":
-            self.refresh_gallery_from_cache()
+            self.refresh_gallery_from_cache(force=True)
 
     def _set_toc_source(self, source: str):
         self.toc_screen.dismiss_actions()
@@ -1187,6 +1218,24 @@ class EMTAppLayout(BoxLayout):
         untranslated_cnt = sum(1 for e in entries if not e.translated_title)
 
         done_ids = self._get_completed_chapter_ids_fast() if total_entries else set()
+        query_raw = self.toc_screen.toc_search_input.text.strip().lower()
+        status_filter = getattr(self.toc_screen, "_filter", "all")
+        toc_sig = (
+            self.toc_selected_source,
+            self.toc_selected_arc,
+            status_filter,
+            query_raw,
+            total_entries,
+            untranslated_cnt,
+            frozenset(done_ids),
+            arc_tr,
+            entries[0].translated_title if entries else "",
+            entries[-1].translated_title if entries else "",
+        )
+        if not reset_scroll and getattr(self, "_last_toc_render_sig", None) == toc_sig:
+            return
+        self._last_toc_render_sig = toc_sig
+
         done_count = sum(
             1 for e in entries
             if f"arc{e.arc_number}_chapter{e.chapter_key}" in done_ids
@@ -1195,11 +1244,11 @@ class EMTAppLayout(BoxLayout):
             arc_tr, total_entries, untranslated_cnt, done_count=done_count
         )
         if not total_entries:
-            self.toc_rv.data = []
+            if self.toc_rv.data:
+                self.toc_rv.data = []
             return
 
-        query_terms = self.toc_screen.toc_search_input.text.strip().lower().split()
-        status_filter = getattr(self.toc_screen, "_filter", "all")
+        query_terms = query_raw.split()
 
         from functools import partial
         row_action = partial(self.on_toc_row_action, context=(self.toc_selected_arc, self.toc_selected_source))
@@ -1373,7 +1422,7 @@ class EMTAppLayout(BoxLayout):
         self._ui_jobs.schedule_latest('library-filter', self.library_screen.apply_filters)
 
     def refresh_library_list(self):
-        from src.ui.library import library_entry
+        from src.ui.library import library_entry, list_omnibus_records, omnibus_entry
         try:
             cfg = self.services.get_config()
             summaries = self.services.checkpoint_manager(cfg.output.checkpoint_dir).list_summaries()
@@ -1391,16 +1440,48 @@ class EMTAppLayout(BoxLayout):
                 entries.append(cached)
                 cache[summary.chapter_id] = cached
             self._library_entries = cache
-            self.library_screen.set_records(entries)
+
+            omnibus_records = list_omnibus_records(cfg.output.epub_dir)
+            omni_prev = getattr(self, '_omnibus_entries_cache', {})
+            omni_entries, omni_cache = [], {}
+            for rec in omnibus_records:
+                key = f'omnibus::{rec.filename}'
+                cached_omni = omni_prev.get(key)
+                if (cached_omni is None or cached_omni.data['record_token'] != rec
+                        or cached_omni.data['action_callback'] != callback):
+                    cached_omni = omnibus_entry(rec, callback)
+                omni_entries.append(cached_omni)
+                omni_cache[key] = cached_omni
+            self._omnibus_entries_cache = omni_cache
+            self._omnibus_records = {f'omnibus::{rec.filename}': rec for rec in omnibus_records}
+
+            self.library_screen.set_records(entries, omnibus_entries=omni_entries)
         except Exception as exc:
             self._library_summaries = {}
             self._library_entries = {}
-            self.library_screen.set_records([])
+            self._omnibus_entries_cache = {}
+            self._omnibus_records = {}
+            self.library_screen.set_records([], omnibus_entries=[])
             self.lib_summary_label.text = 'Kütüphane yüklenemedi; menüden Listeyi Yenile ile tekrar deneyin.'
             self.append_log(f'[Kütüphane Hatası]: {exc}')
 
     def on_library_action(self, chapter_id, action, record_token=None):
         if not self._ui_alive:
+            return
+        from src.ui.library import OmnibusRecord
+        if isinstance(record_token, OmnibusRecord) or str(chapter_id).startswith('omnibus::'):
+            record = record_token if isinstance(record_token, OmnibusRecord) else getattr(self, '_omnibus_records', {}).get(chapter_id)
+            if record is None:
+                self.update_status('Hata: Omnibus dosyası artık listede yok; liste yenilendi.')
+                self.refresh_library_list()
+                return
+            if action == 'menu':
+                self.library_screen.show_omnibus_actions(
+                    record,
+                    lambda choice: self._perform_omnibus_action(record, choice),
+                )
+            else:
+                self._perform_omnibus_action(record, action)
             return
         summary = record_token if record_token is not None else self._library_summaries.get(chapter_id)
         if summary is None or summary.chapter_id != chapter_id:
@@ -1415,6 +1496,47 @@ class EMTAppLayout(BoxLayout):
             )
         else:
             self._perform_library_action(summary, action)
+
+    def _perform_omnibus_action(self, record, action: str):
+        if not self._ui_alive or action not in ('read', 'share', 'rebuild', 'delete', 'confirmed-delete'):
+            return
+        if action == 'delete':
+            self.library_screen.show_omnibus_delete_confirmation(
+                record,
+                lambda: self._perform_omnibus_action(record, 'confirmed-delete'),
+            )
+            return
+        if action == 'rebuild':
+            if record.arc_number > 0 and record.source_type in ('wct', 'syosetu'):
+                self._build_arc_omnibus_async(record.source_type, record.arc_number)
+            return
+        epub_path = Path(record.path)
+        if not epub_path.is_file():
+            self.update_status('Hata: Omnibus EPUB dosyası bulunamadı; liste yenilendi.', transient=True)
+            self.refresh_library_list()
+            return
+        try:
+            if action == 'read':
+                ok, msg = self.services.get_background_manager().open_epub_file(str(epub_path))
+                self.append_log(f"[Omnibus Oku]: {msg}")
+                self.update_status(msg, transient=True)
+            elif action == 'share':
+                ok, msg = self.services.get_background_manager().share_file(
+                    str(epub_path),
+                    mime_type="application/epub+zip",
+                    title=f"Omnibus Paylaş: {epub_path.name}",
+                    display_name=epub_path.name,
+                )
+                self.append_log(f"[Omnibus Paylaş]: {msg}")
+                self.update_status(msg, transient=True)
+            elif action == 'confirmed-delete':
+                epub_path.unlink(missing_ok=True)
+                self.append_log(f"[Omnibus]: {epub_path.name} silindi.")
+                self.update_status(f"Omnibus silindi: {epub_path.name}", transient=True)
+                self.refresh_library_list()
+        except Exception as exc:
+            self.update_status(f'Hata: Omnibus işlemi tamamlanamadı ({exc})', transient=True)
+            self.append_log(f'[Omnibus Hatası]: {exc}')
 
     def _perform_library_action(self, expected, action):
         if not self._ui_alive or action not in ('read', 'reader', 'share', 'toggle_read', 'select', 'delete', 'confirmed-delete'):
@@ -1672,10 +1794,15 @@ class EMTAppLayout(BoxLayout):
                 if platform == "android":
                     _export_epub_to_android(out_path, log=self.services.get_logger())
                 msg = f"Omnibus EPUB hazır ({len(states)} bölüm): {Path(out_path).name}"
-                self._ui_jobs.schedule(lambda dt, m=msg: (
-                    self.append_log(f"[Omnibus]: {m}"),
-                    self.update_status(m, transient=True),
-                ))
+                def on_done(dt, m=msg):
+                    if not self._ui_alive:
+                        return
+                    self.append_log(f"[Omnibus]: {m}")
+                    self.update_status(m, transient=True)
+                    self.refresh_library_list()
+                    if self.sm.current == 'library':
+                        self.library_screen.set_filter('omnibus')
+                self._ui_jobs.schedule(on_done)
             except Exception as exc:
                 err_msg = f"Omnibus EPUB oluşturulamadı: {exc}"
                 self._ui_jobs.schedule(lambda dt, m=err_msg: (
@@ -1753,15 +1880,30 @@ class EMTAppLayout(BoxLayout):
             gl = self.services.get_glossary(cfg.glossary.path)
             stats = gl.get_stats()
             query = self.gl_search_input.text.strip()
-            results = gl.search(query=query, limit=5000)
-
             active_filter = getattr(self.models_screen, "_filter", "all")
-            custom_count = 0
-            base_count = 0
             pending_del = getattr(self, "_confirm_delete_term", None)
             now = time.monotonic()
             confirming_src = pending_del[0] if (pending_del and now <= pending_del[1]) else None
 
+            gl_sig = (
+                id(gl),
+                getattr(gl, "_user_revision", None),
+                stats.total_terms,
+                stats.user_terms,
+                tuple(sorted(gl.user_custom_terms.items())),
+                query,
+                active_filter,
+                confirming_src,
+                status_override,
+                tuple(status_color) if status_color is not None else None,
+            )
+            if getattr(self, "_last_glossary_render_sig", None) == gl_sig:
+                return
+
+            results = gl.search(query=query, limit=5000)
+
+            custom_count = 0
+            base_count = 0
             rv_data = []
             for src_term, tr_term, cat in results:
                 is_user = cat.strip().lower() in ("user", "özel")
@@ -1804,8 +1946,9 @@ class EMTAppLayout(BoxLayout):
                 self.gl_status_lbl.color = C_MUTED
 
             self.gl_rv.data = rv_data
-            self.gl_rv.refresh_from_data()
+            self._last_glossary_render_sig = gl_sig
         except Exception as e:
+            self._last_glossary_render_sig = None
             self.gl_status_lbl.text = f"Sözlük yüklenemedi: {e}"
             self.gl_status_lbl.color = C_DANGER_TEXT
 
@@ -2748,11 +2891,36 @@ class EMTAppLayout(BoxLayout):
 
         self._ui_jobs.start(_worker)
 
+    def _apply_startup_app_update_result(self, result):
+        if not self._ui_alive:
+            return
+        if result.update_available and result.release is not None:
+            self._set_app_update_status_text(
+                f"Yeni sürüm mevcut: v{result.release.version}",
+                C_PRIMARY,
+            )
+            if not result.dismissed:
+                self._show_app_update_banner(result.release)
+        elif not result.error:
+            self._set_app_update_status_text(
+                f"Uygulama güncel (v{result.current_version}).",
+                C_MUTED,
+            )
+
     def _maybe_check_app_update_on_startup(self):
         if self._app_update_checking:
             return
-        self._app_update_checking = True
         from src import __version__
+        try:
+            mgr = self.services.get_app_update_manager()
+            if not mgr.should_check():
+                res = mgr.get_cached_result(__version__)
+                if self._ui_alive:
+                    self._apply_startup_app_update_result(res)
+                return
+        except Exception:
+            pass
+        self._app_update_checking = True
 
         def _worker():
             try:
@@ -2761,20 +2929,7 @@ class EMTAppLayout(BoxLayout):
 
                 def _apply(dt, result=res):
                     self._app_update_checking = False
-                    if not self._ui_alive:
-                        return
-                    if result.update_available and result.release is not None:
-                        self._set_app_update_status_text(
-                            f"Yeni sürüm mevcut: v{result.release.version}",
-                            C_PRIMARY,
-                        )
-                        if not result.dismissed:
-                            self._show_app_update_banner(result.release)
-                    elif not result.error:
-                        self._set_app_update_status_text(
-                            f"Uygulama güncel (v{result.current_version}).",
-                            C_MUTED,
-                        )
+                    self._apply_startup_app_update_result(result)
 
                 self._ui_jobs.schedule(_apply)
             except Exception:

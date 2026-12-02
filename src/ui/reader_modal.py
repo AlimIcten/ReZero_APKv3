@@ -82,27 +82,55 @@ def _chunk_reader_blocks(paragraphs) -> List[Tuple[str, str]]:
     return blocks
 
 
+def _estimate_wrapped_lines(text: str, chars_per_line: float) -> int:
+    """Fast word-boundary line count estimate without allocating GPU textures."""
+    limit = max(8, int(chars_per_line))
+    total_lines = 0
+    for para in str(text or "").split("\n"):
+        if not para:
+            total_lines += 1
+            continue
+        cur = 0
+        lines = 1
+        for word in para.split(" "):
+            wlen = len(word)
+            if cur == 0:
+                if wlen > limit:
+                    extra = (wlen - 1) // limit
+                    lines += extra
+                    cur = wlen - extra * limit
+                else:
+                    cur = wlen
+            elif cur + 1 + wlen <= limit:
+                cur += 1 + wlen
+            else:
+                lines += 1
+                if wlen > limit:
+                    extra = (wlen - 1) // limit
+                    lines += extra
+                    cur = wlen - extra * limit
+                else:
+                    cur = wlen
+        total_lines += lines
+    return max(1, total_lines)
+
+
 def _estimate_block_height(kind: str, text: str, content_width: float, font_size_sp: int) -> float:
     """Fast zero-texture analytical height estimate for RecycleView rows."""
     width = max(float(dp(180)), float(content_width))
     if kind == "header":
         title_px = float(sp(19))
-        chars_per_line = max(12.0, width / max(1.0, title_px * 0.56))
-        lines = max(1, math.ceil(len(text or "") / chars_per_line))
-        return float(sp(18) + dp(8) + lines * title_px * 1.32 + dp(18))
+        chars_per_line = max(10.0, width / max(1.0, title_px * 0.60))
+        lines = _estimate_wrapped_lines(text, chars_per_line)
+        return max(float(dp(48)), float(sp(18) + dp(8) + lines * title_px * 1.32 + dp(26)))
 
     font_px = float(sp(max(12, min(24, int(font_size_sp)))))
     line_px = font_px * (_LINE_HEIGHT + 0.08)
     if kind == "sep":
         return max(float(dp(28)), line_px + float(dp(12)))
 
-    chars_per_line = max(12.0, width / max(1.0, font_px * 0.58))
-    total_lines = 0
-    for para in str(text or "").split("\n"):
-        if not para:
-            total_lines += 1
-        else:
-            total_lines += max(1, math.ceil(len(para) / chars_per_line))
+    chars_per_line = max(10.0, width / max(1.0, font_px * 0.56))
+    total_lines = _estimate_wrapped_lines(text, chars_per_line)
     return max(float(dp(28)), total_lines * line_px + float(dp(12)))
 
 
@@ -154,6 +182,35 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
         self.add_widget(self._body_lbl)
         self.add_widget(self._sep_line)
 
+    def _compute_real_height(self) -> float:
+        th = float(self._body_lbl.texture_size[1] or 0.0)
+        if th <= 0.0:
+            return 0.0
+        body_h = th + float(dp(6))
+        pad_y = float(self.padding[1]) + float(self.padding[3]) if len(self.padding) >= 4 else 0.0
+        if self._kind == "header":
+            return max(
+                float(dp(48)),
+                float(self._sub_lbl.height)
+                + body_h
+                + float(self._sep_line.height)
+                + float(self.spacing) * 2.0
+                + pad_y
+                + float(dp(4)),
+            )
+        return max(float(dp(28)), body_h + pad_y + float(dp(2)))
+
+    def measure_now(self) -> float:
+        """Synchronously render texture for this visible row and return its exact height."""
+        if self._body_lbl.text:
+            self._body_lbl.texture_update()
+            self._body_lbl._fit()
+        real_h = self._compute_real_height()
+        if real_h > 0.0:
+            self.height = real_h
+            self._last_reported_h = real_h
+        return real_h
+
     def refresh_view_attrs(self, rv, index, data):
         self._applying = True
         try:
@@ -177,6 +234,7 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
                 self._body_lbl.color = C_TEXT
                 self._body_lbl.halign = "left"
                 self._body_lbl.line_height = 1.25
+                self._body_lbl.width = target_w
                 self._body_lbl.text_size = (target_w, None)
                 self._body_lbl.text = str(data.get("text") or "")
             else:
@@ -194,23 +252,33 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
                 self._body_lbl.color = C_MUTED if self._kind == "sep" else C_TEXT
                 self._body_lbl.halign = "center" if self._kind == "sep" else "left"
                 self._body_lbl.line_height = _LINE_HEIGHT
+                self._body_lbl.width = target_w
                 self._body_lbl.text_size = (target_w, None)
                 self._body_lbl.text = str(data.get("text") or "")
-            return super().refresh_view_attrs(rv, index, data)
+            result = super().refresh_view_attrs(rv, index, data)
         finally:
             self._applying = False
+
+        if self._body_lbl.text:
+            self._body_lbl.texture_update()
+            self._body_lbl._fit()
+        real_h = self._compute_real_height()
+        if real_h > 0.0:
+            self.height = real_h
+            if abs(real_h - self._last_reported_h) >= 1.5 and callable(self._on_measured):
+                self._last_reported_h = real_h
+                self._on_measured(self._row_index, real_h)
+        return result
 
     def _on_texture_size(self, widget, tex_size):
         if self._applying or self._row_index < 0:
             return
-        th = float(tex_size[1] or 0.0)
-        if th <= 0.0:
+        real_h = self._compute_real_height()
+        if real_h <= 0.0:
             return
-        if self._kind == "header":
-            real_h = max(float(dp(48)), float(sp(18)) + th + float(dp(1)) + float(dp(28)))
-        else:
-            real_h = max(float(dp(28)), th + float(dp(10)))
-        if abs(real_h - self._last_reported_h) >= 2.0 and callable(self._on_measured):
+        if abs(self.height - real_h) >= 1.0:
+            self.height = real_h
+        if abs(real_h - self._last_reported_h) >= 1.5 and callable(self._on_measured):
             self._last_reported_h = real_h
             self._on_measured(self._row_index, real_h)
 
@@ -528,8 +596,53 @@ class ChapterReaderModal:
             target_dist = progress * scrollable
         self._set_scroll_dist_from_top(target_dist)
 
+    def _apply_height_to_view_opt(self, idx: int, new_h: float) -> None:
+        lm = self._rv_layout
+        view_opts = getattr(lm, "view_opts", None) if lm is not None else None
+        if isinstance(view_opts, list) and 0 <= idx < len(view_opts):
+            opt = view_opts[idx]
+            if isinstance(opt, dict):
+                cur_size = opt.get("size")
+                w = cur_size[0] if (isinstance(cur_size, (list, tuple)) and len(cur_size) >= 2) else None
+                opt["size"] = [w, float(new_h)]
+
+    def _sync_visible_row_heights_now(self) -> bool:
+        """Measure all currently visible ReaderBlockRow widgets and sync data + view_opts immediately."""
+        rv = self._rv
+        lm = self._rv_layout
+        if rv is None or lm is None or not rv.data:
+            return False
+        changed = False
+        for child in list(getattr(lm, "children", ())):
+            if not isinstance(child, ReaderBlockRow):
+                continue
+            idx = getattr(child, "_row_index", -1)
+            if idx < 0 or idx >= len(rv.data):
+                continue
+            real_h = child.measure_now()
+            if real_h <= 0.0:
+                continue
+            old_h = float(rv.data[idx].get("height") or 0.0)
+            if abs(real_h - old_h) >= 1.0:
+                rv.data[idx]["height"] = real_h
+                self._apply_height_to_view_opt(idx, real_h)
+                changed = True
+            else:
+                self._apply_height_to_view_opt(idx, old_h)
+                if abs(child.height - old_h) >= 1.0:
+                    child.height = old_h
+        if changed:
+            self._pending_height_updates.clear()
+            rv.refresh_from_layout()
+            try:
+                rv.refresh_views()
+                rv.do_layout()
+            except Exception:
+                pass
+        return changed
+
     def _on_row_measured(self, data_index: int, real_height: float) -> None:
-        if self._rv is None or self._is_loading:
+        if self._rv is None or not self._rv.data:
             return
         if data_index < 0 or data_index >= len(self._rv.data):
             return
@@ -538,7 +651,7 @@ class ChapterReaderModal:
             gen = self._render_generation
             self._measure_ev = Clock.schedule_once(
                 lambda dt, expected_gen=gen: self._flush_measured_heights(expected_gen),
-                0.03,
+                0,
             )
 
     def _flush_measured_heights(self, expected_gen: int) -> None:
@@ -549,7 +662,7 @@ class ChapterReaderModal:
         if self._is_touch_active():
             self._measure_ev = Clock.schedule_once(
                 lambda dt, g=expected_gen: self._flush_measured_heights(g),
-                0.05,
+                0.03,
             )
             return
         updates = dict(self._pending_height_updates)
@@ -566,10 +679,11 @@ class ChapterReaderModal:
             old_h = float(item.get("height") or 0.0)
             if i in updates:
                 new_h = updates[i]
-                if abs(new_h - old_h) >= 3.0:
+                if abs(new_h - old_h) >= 1.5:
                     if cursor + old_h <= dist_before + 1.0:
                         delta_above += (new_h - old_h)
                     item["height"] = new_h
+                    self._apply_height_to_view_opt(i, new_h)
                     changed = True
             cursor += old_h + spacing
 
@@ -578,18 +692,13 @@ class ChapterReaderModal:
 
         eff = getattr(rv, "effect_y", None)
         old_vel = float(getattr(eff, "velocity", 0.0) or 0.0) if eff is not None else 0.0
-        # Sync updated heights into RecycleBoxLayout.view_opts so rows never overlap.
         lm = self._rv_layout
-        view_opts = getattr(lm, "view_opts", None) if lm is not None else None
-        if isinstance(view_opts, list):
-            for idx, new_h in updates.items():
-                if 0 <= idx < len(view_opts):
-                    opt = view_opts[idx]
-                    opt["height"] = new_h
-                    attrs = opt.get("attrs")
-                    if isinstance(attrs, dict):
-                        attrs["height"] = new_h
-        rv.refresh_from_data()
+        if lm is not None:
+            for child in getattr(lm, "children", ()):
+                idx = getattr(child, "_row_index", -1)
+                if idx in updates:
+                    child.height = float(updates[idx])
+        rv.refresh_from_layout()
         if scrollable_before > 0.0 and abs(delta_above) > 0.5:
             new_dist = max(0.0, dist_before + delta_above)
             self._set_scroll_dist_from_top(new_dist)
@@ -630,6 +739,9 @@ class ChapterReaderModal:
             return
 
         anchor_block, intra_ratio = self._current_anchor()
+        if self._measure_ev is not None:
+            self._measure_ev.cancel()
+            self._measure_ev = None
         self._pending_height_updates.clear()
         width = self._content_width()
         fs = self._font_size
@@ -643,10 +755,27 @@ class ChapterReaderModal:
                 fs,
             )
         self._rv.refresh_from_data()
+        try:
+            self._rv.refresh_views()
+        except Exception:
+            pass
         data_idx = min(len(self._rv.data) - 1, anchor_block + 1)
         row_h = float(self._rv.data[data_idx].get("height") or 0.0)
         target_dist = self._row_top_offset(data_idx) + intra_ratio * row_h
         self._set_scroll_dist_from_top(target_dist)
+        try:
+            self._rv.refresh_views()
+        except Exception:
+            pass
+        if self._sync_visible_row_heights_now():
+            row_h = float(self._rv.data[data_idx].get("height") or 0.0)
+            target_dist = self._row_top_offset(data_idx) + intra_ratio * row_h
+            self._set_scroll_dist_from_top(target_dist)
+            try:
+                self._rv.refresh_views()
+                self._sync_visible_row_heights_now()
+            except Exception:
+                pass
 
     def _on_rv_width(self, instance, width):
         if self._rv is None or not self._rv.data or width <= dp(120):
@@ -655,6 +784,10 @@ class ChapterReaderModal:
         first_w = float(self._rv.data[0].get("content_width") or 0.0)
         if abs(new_w - first_w) < 4.0:
             return
+        if self._measure_ev is not None:
+            self._measure_ev.cancel()
+            self._measure_ev = None
+        self._pending_height_updates.clear()
         fs = self._font_size
         for item in self._rv.data:
             item["content_width"] = new_w
@@ -665,6 +798,11 @@ class ChapterReaderModal:
                 fs,
             )
         self._rv.refresh_from_data()
+        try:
+            self._rv.refresh_views()
+            self._sync_visible_row_heights_now()
+        except Exception:
+            pass
 
     def _ensure_popup(self):
         if self._popup is not None:
@@ -967,9 +1105,20 @@ class ChapterReaderModal:
                 if self._rv is not None:
                     try:
                         self._rv.refresh_from_data()
+                        self._rv.refresh_views()
                     except Exception:
                         pass
                 self._scroll_to_saved_position(pos)
+                if self._rv is not None:
+                    try:
+                        self._rv.refresh_views()
+                        if self._sync_visible_row_heights_now() and pos:
+                            self._scroll_to_saved_position(pos)
+                            self._rv.refresh_views()
+                            if self._sync_visible_row_heights_now():
+                                self._scroll_to_saved_position(pos)
+                    except Exception:
+                        pass
                 self._set_loading_visible(False)
 
             self._batch_ev = Clock.schedule_once(_reveal, 0)
@@ -978,15 +1127,30 @@ class ChapterReaderModal:
         if self._rv is not None:
             try:
                 self._rv.refresh_from_data()
+                self._rv.refresh_views()
                 self._rv.do_layout()
             except Exception:
                 pass
         self._scroll_to_saved_position(saved_position)
+        if self._rv is not None:
+            try:
+                self._rv.refresh_views()
+                if self._sync_visible_row_heights_now() and saved_position:
+                    self._scroll_to_saved_position(saved_position)
+            except Exception:
+                pass
         if saved_position:
             def _reapply_saved(_dt, g=gen, pos=saved_position):
                 if g != self._render_generation or self._popup is None:
                     return
                 self._scroll_to_saved_position(pos)
+                if self._rv is not None:
+                    try:
+                        self._rv.refresh_views()
+                        if self._sync_visible_row_heights_now():
+                            self._scroll_to_saved_position(pos)
+                    except Exception:
+                        pass
 
             Clock.schedule_once(_reapply_saved, 0)
         self._set_loading_visible(False)

@@ -703,6 +703,141 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
             self.assertTrue(any("Anahtar #1" in t for t in texts))
             self.assertTrue(any("kullanım" in t.lower() for t in texts))
 
+    def test_reader_no_overlap_on_open_loading_and_large_font_taps(self):
+        import time
+        from kivy.clock import Clock
+        from kivy.core.window import Window
+        from src.ui.reader_modal import ChapterReaderModal, _chunk_reader_blocks
+
+        old_size = tuple(Window.size)
+        Window.size = (360, 780)
+        modal = None
+        try:
+            paras = [
+                'Subaru derin bir nefes aldı ve önündeki karanlık koridora baktı. Her adımında taş zeminden yankılanan sesler, zihnindeki huzursuzluğu daha da büyütüyordu.',
+                '"Bekle beni, Beatrice!" diye bağırdı. "Ne olursa olsun bu döngüyü burada kıracağım ve herkesi sağ salim dışarı çıkaracağım!"',
+                'Bir anlık sessizlikten sonra taş duvarların ardından hafif bir ışık sızdı. Havada soğuk, keskin bir mana kokusu vardı.',
+            ] * 18
+            state = TranslationState(
+                arc_number=10,
+                chapter_id="arc10_chapter50",
+                chapter_key="50",
+                source_type="wct",
+                translated_chapter_title="Bölüm 50: Karanlık Koridorun Ardındaki Sonsuz Yankı ve Şafak Vakti",
+                total_paragraphs=len(paras),
+                current_index=len(paras),
+                translated_paragraphs=paras,
+                status="completed",
+                title_status="completed",
+                text_status="completed",
+            )
+            modal = ChapterReaderModal(initial_font_size=15)
+            gen = modal.open_loading(header_loc="Arc 10 · Bölüm 50", title=state.translated_chapter_title)
+            Clock.tick()
+            modal.open(state, prechunked_blocks=_chunk_reader_blocks(paras), expected_generation=gen)
+
+            def assert_no_overlap(stage: str):
+                lm = modal._rv_layout
+                rows = sorted(lm.children, key=lambda w: w.y, reverse=True)
+                self.assertGreater(len(rows), 0, f"[{stage}] visible rows expected")
+                for i, r in enumerate(rows):
+                    idx = r._row_index
+                    body_h = float(r._body_lbl.height)
+                    self.assertLessEqual(
+                        body_h,
+                        float(r.height) + 1.5,
+                        f"[{stage}] row {idx} ({r._kind}) overflow: body_h={body_h:.1f} > row_h={r.height:.1f}",
+                    )
+                    if 0 <= idx < len(lm.view_opts):
+                        self.assertAlmostEqual(
+                            float(lm.view_opts[idx]["size"][1]),
+                            float(modal._rv.data[idx]["height"]),
+                            delta=2.0,
+                            msg=f"[{stage}] view_opts size mismatch at row {idx}",
+                        )
+                    if i > 0:
+                        prev = rows[i - 1]
+                        self.assertLessEqual(
+                            float(r.top),
+                            float(prev.y) + 1.0,
+                            f"[{stage}] row box overlap between {prev._row_index} and {idx}",
+                        )
+                        self.assertLessEqual(
+                            float(r._body_lbl.top),
+                            float(prev._body_lbl.y) + 1.0,
+                            f"[{stage}] text overlap between {prev._row_index} and {idx}: "
+                            f"{r._body_lbl.top:.1f} > {prev._body_lbl.y:.1f}",
+                        )
+
+            for _ in range(4):
+                time.sleep(0.02)
+                Clock.tick()
+            assert_no_overlap("after_open_loading")
+
+            # Step font rapidly up to maximum 24sp and check immediately + after settle.
+            for step in range(9):
+                modal._step_font(1)
+                Clock.tick()
+                assert_no_overlap(f"font_{modal._font_size}_immediate")
+                time.sleep(0.02)
+                Clock.tick()
+                assert_no_overlap(f"font_{modal._font_size}_settled")
+
+            # Scroll to middle and check again.
+            modal._set_scroll_dist_from_top(modal._row_top_offset(12))
+            for _ in range(4):
+                time.sleep(0.02)
+                Clock.tick()
+            assert_no_overlap("scrolled_middle_24sp")
+        finally:
+            if modal is not None:
+                modal.dismiss()
+            Window.size = old_size
+
+    def test_reader_measured_height_flush_updates_view_opts_without_full_data_rebuild(self):
+        from unittest.mock import patch
+        from kivy.clock import Clock
+        from kivy.core.window import Window
+        from src.ui.reader_modal import ChapterReaderModal
+
+        old_size = tuple(Window.size)
+        Window.size = (360, 780)
+        modal = None
+        try:
+            paras = [f"Paragraf {i}: Kısa deneme metni ve akış kontrolü." for i in range(40)]
+            state = TranslationState(
+                arc_number=10,
+                chapter_id="arc10_chapter51",
+                chapter_key="51",
+                source_type="wct",
+                translated_chapter_title="Bölüm 51",
+                total_paragraphs=len(paras),
+                current_index=len(paras),
+                translated_paragraphs=paras,
+                status="completed",
+                title_status="completed",
+                text_status="completed",
+            )
+            modal = ChapterReaderModal(initial_font_size=16)
+            modal.open(state)
+            for _ in range(4):
+                Clock.tick()
+
+            target_idx = 1
+            new_h = float(modal._rv.data[target_idx]["height"]) + 64.0
+            with patch.object(modal._rv, "refresh_from_data", wraps=modal._rv.refresh_from_data) as full_rebuild, \
+                    patch.object(modal._rv, "refresh_from_layout", wraps=modal._rv.refresh_from_layout) as layout_only:
+                modal._pending_height_updates[target_idx] = new_h
+                modal._flush_measured_heights(modal._render_generation)
+                full_rebuild.assert_not_called()
+                self.assertGreaterEqual(layout_only.call_count, 1)
+                self.assertAlmostEqual(float(modal._rv_layout.view_opts[target_idx]["size"][1]), new_h, delta=0.5)
+                self.assertAlmostEqual(float(modal._rv.data[target_idx]["height"]), new_h, delta=0.5)
+        finally:
+            if modal is not None:
+                modal.dismiss()
+            Window.size = old_size
+
 
 if __name__ == "__main__":
     unittest.main()

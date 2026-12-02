@@ -367,3 +367,77 @@ class LibraryScreenTests(unittest.TestCase):
                     self.assertGreaterEqual(self.button(popup,name).height,dp(48))
                 layout.switch_tab('translate')
                 self.assertIsNone(layout.library_screen._popup)
+
+    def test_omnibus_tab_lists_filters_opens_shares_and_deletes_omnibus_epubs(self):
+        from src.checkpoint import TranslationState
+        from src.epub_builder import build_arc_omnibus_epub
+        from tools.benchmark_ui import synthetic_layout
+
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
+            cfg = layout.services.get_config()
+            st = TranslationState(
+                arc_number=10,
+                chapter_id='arc10_chapter1',
+                chapter_key='1',
+                source_type='wct',
+                arc_title='Arc 10: Aslan Kralın Ülkesi',
+                translated_chapter_title='Bölüm 1: İlk Adım',
+                total_paragraphs=1,
+                current_index=1,
+                original_paragraphs=['p1'],
+                translated_paragraphs=['Birinci bölüm metni.'],
+                status='completed',
+                title_status='completed',
+                text_status='completed',
+            )
+            out_path = Path(build_arc_omnibus_epub([st], output_dir=cfg.output.epub_dir, arc_number=10, source_type='wct'))
+            self.assertTrue(out_path.is_file())
+
+            layout.switch_tab('library')
+            self.settle()
+            view = layout.library_screen
+            self.assertIn('omnibus', view.filter_buttons)
+            self.assertIn('Omnibus (1)', view.filter_buttons['omnibus'].text)
+
+            view.set_filter('omnibus')
+            self.settle()
+            self.assertEqual(len(layout.library_rv.data), 1)
+            row_data = layout.library_rv.data[0]
+            self.assertEqual(row_data['entry_kind'], 'omnibus')
+            self.assertIn('Arc 10', row_data['identity_text'])
+            self.assertTrue(row_data['can_read'])
+
+            # Search filters omnibus list locally
+            view.search_input.text = 'aslan'
+            self.settle()
+            self.assertEqual(len(layout.library_rv.data), 1)
+            view.search_input.text = 'olmayan_kitap'
+            self.settle()
+            self.assertEqual(layout.library_rv.data, [])
+            view.search_input.text = ''
+            self.settle()
+
+            # Primary read button opens the omnibus EPUB directly
+            bg = layout.services.get_background_manager()
+            with patch.object(bg, 'open_epub_file', return_value=(True, 'Açıldı')) as open_spy, \
+                    patch.object(bg, 'share_file', return_value=(True, 'Paylaşıldı')) as share_spy:
+                layout.on_library_action(row_data['chapter_id'], 'read', row_data['record_token'])
+                open_spy.assert_called_once()
+                self.assertEqual(Path(open_spy.call_args.args[0]), out_path)
+
+                layout.on_library_action(row_data['chapter_id'], 'menu', row_data['record_token'])
+                self.settle()
+                self.button(view._popup, 'EPUB Paylaş').dispatch('on_press')
+                share_spy.assert_called_once()
+                self.assertEqual(Path(share_spy.call_args.args[0]), out_path)
+
+            # Deleting omnibus deletes only the .epub file and updates list
+            layout.on_library_action(row_data['chapter_id'], 'menu', row_data['record_token'])
+            self.settle()
+            self.button(view._popup, 'Omnibus Dosyasını Sil…').dispatch('on_press')
+            self.settle()
+            self.button(view._popup, 'Dosyayı Sil').dispatch('on_press')
+            self.settle()
+            self.assertFalse(out_path.exists())
+            self.assertEqual(layout.library_rv.data, [])
+            self.assertIn('Omnibus (0)', view.filter_buttons['omnibus'].text)

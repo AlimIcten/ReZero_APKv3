@@ -404,6 +404,66 @@ class UINavigationTests(unittest.TestCase):
             self.assertEqual(layout._header_title_lbl.text, 'EMT Translator')
             app.on_stop()
 
+    def test_repeat_tab_switches_skip_redundant_rebuilds_and_preserve_gallery_scroll(self):
+        from unittest.mock import patch
+        from src.wiki_illustrations import IllustrationItem
+        from tools.benchmark_ui import synthetic_layout
+
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory), chapters=5) as layout:
+            # 1) Sözlük (models): first visit populates, repeat visit with unchanged glossary skips search & RV rebuild
+            layout.switch_tab('models')
+            self.settle(layout)
+            self.assertGreater(len(layout.gl_rv.data), 0)
+            gl = layout.services.get_glossary(layout.services.get_config().glossary.path)
+            layout.switch_tab('translate')
+            with patch.object(gl, 'search', wraps=gl.search) as search_spy, \
+                    patch.object(layout.gl_rv, 'refresh_from_data', wraps=layout.gl_rv.refresh_from_data) as gl_refresh:
+                layout.switch_tab('models')
+                search_spy.assert_not_called()
+                gl_refresh.assert_not_called()
+
+            # Mutating glossary invalidates cache and refreshes cleanly on next visit
+            gl.add_user_term('EchidnaTestTerm', 'EkidnaDeneme')
+            layout.switch_tab('translate')
+            layout.switch_tab('models')
+            self.assertTrue(any(row['src_term'] == 'EchidnaTestTerm' for row in layout.gl_rv.data))
+
+            # 2) Galeri: repeat visit with unchanged arc/volume skips disk stat loop & keeps scroll_y
+            repo = layout.services.get_illustration_repository()
+            cache = layout.services.get_illustration_cache()
+            thumb_url = 'https://static.wikia.nocookie.net/rezero/images/v26.jpg'
+            cache._http_get_bytes = lambda _u: b'\xff\xd8\xff\xe0' + b'\x00' * 32
+            cache.fetch_to_cache(thumb_url, tier='thumb')
+            repo._data = {
+                'schema_version': 3,
+                'available_arcs': list(range(1, 11)),
+                'arcs': {'7': {'volumes': [26], 'fetched_at': 100.0}},
+                'volumes': {
+                    '26': {'fetched_at': 100.0, 'items': [
+                        IllustrationItem(26, f'V26_{i}.jpg', f'Cilt 26 · #{i}', 'illustration',
+                                         thumb_url, thumb_url, 800, 1200).to_dict()
+                        for i in range(12)
+                    ]},
+                },
+            }
+            layout.switch_tab('gallery')
+            self.settle(layout)
+            self.assertEqual(len(layout.gallery_screen.gallery_rv.data), 12)
+            layout.gallery_screen.gallery_rv.scroll_y = 0.42
+            layout.switch_tab('translate')
+            with patch.object(cache, 'get_cached_path', wraps=cache.get_cached_path) as stat_spy:
+                layout.switch_tab('gallery')
+                stat_spy.assert_not_called()
+            self.assertAlmostEqual(layout.gallery_screen.gallery_rv.scroll_y, 0.42, places=2)
+
+            # 3) Kütüphane: repeat visit with unchanged entries skips full RV data replacement
+            layout.switch_tab('library')
+            self.settle(layout)
+            layout.switch_tab('translate')
+            with patch.object(layout.library_rv, 'refresh_from_data', wraps=layout.library_rv.refresh_from_data) as lib_refresh:
+                layout.switch_tab('library')
+                lib_refresh.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
