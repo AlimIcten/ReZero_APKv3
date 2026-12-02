@@ -2,8 +2,14 @@
 
 import json
 import re
+import threading
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Set, Tuple
+
+USER_VOICES_FILENAME = "user_character_voices.json"
+_BUNDLED_VOICES_PATH = Path(__file__).resolve().parents[1] / "character_voices.json"
+_VOICE_LOCK = threading.RLock()
+_ACTIVE_USER_VOICES_PATH: Optional[Path] = None
 
 # (canonical_name, triggers, concise Turkish voice guidance)
 CHARACTER_VOICE_PROFILES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (
@@ -174,9 +180,11 @@ def _compile_trigger(trigger: str) -> re.Pattern:
 
 def _load_external_voice_profiles(
     json_path: Optional[Path] = None,
+    excluded_names: Optional[Iterable[str]] = None,
+    excluded_triggers: Optional[Iterable[str]] = None,
 ) -> Tuple[Tuple[str, Tuple[str, ...], str], ...]:
-    """Load auto-synced WCT Manual of Style character profiles without overriding curated Turkish profiles."""
-    path = json_path if json_path is not None else (Path(__file__).resolve().parents[1] / "character_voices.json")
+    """Load auto-synced WCT Manual of Style character profiles without overriding higher-priority profiles."""
+    path = Path(json_path) if json_path is not None else _BUNDLED_VOICES_PATH
     if not path.is_file():
         return ()
     try:
@@ -187,12 +195,19 @@ def _load_external_voice_profiles(
     if not isinstance(raw_chars, list):
         return ()
 
-    curated_triggers = {
-        t.lower()
-        for _name, triggers, _note in CHARACTER_VOICE_PROFILES
-        for t in triggers
-    }
-    curated_names = {name.lower() for name, _t, _n in CHARACTER_VOICE_PROFILES}
+    if excluded_triggers is None:
+        seen_triggers: Set[str] = {
+            t.lower()
+            for _name, triggers, _note in CHARACTER_VOICE_PROFILES
+            for t in triggers
+        }
+    else:
+        seen_triggers = {str(t).lower() for t in excluded_triggers}
+
+    if excluded_names is None:
+        seen_names: Set[str] = {name.lower() for name, _t, _n in CHARACTER_VOICE_PROFILES}
+    else:
+        seen_names = {str(n).lower() for n in excluded_names}
 
     extras: List[Tuple[str, Tuple[str, ...], str]] = []
     for item in raw_chars:
@@ -206,21 +221,62 @@ def _load_external_voice_profiles(
         triggers = tuple(str(t).strip() for t in triggers_raw if str(t).strip())
         if not triggers:
             continue
-        # Skip characters already covered by curated Turkish voice profiles.
-        if name.lower() in curated_names or any(t.lower() in curated_triggers for t in triggers):
+        # Skip characters already covered by higher-priority profiles.
+        if name.lower() in seen_names or any(t.lower() in seen_triggers for t in triggers):
             continue
+        seen_names.add(name.lower())
+        seen_triggers.update(t.lower() for t in triggers)
         extras.append((name, triggers, note))
     return tuple(extras)
 
 
-ALL_CHARACTER_VOICE_PROFILES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (
-    CHARACTER_VOICE_PROFILES + _load_external_voice_profiles()
-)
+ALL_CHARACTER_VOICE_PROFILES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = ()
+_COMPILED_VOICE_PROFILES: Tuple[Tuple[str, Tuple[re.Pattern, ...], str], ...] = ()
 
-_COMPILED_VOICE_PROFILES: Tuple[Tuple[str, Tuple[re.Pattern, ...], str], ...] = tuple(
-    (name, tuple(_compile_trigger(t) for t in triggers), note)
-    for name, triggers, note in ALL_CHARACTER_VOICE_PROFILES
-)
+
+def reload_character_voices(user_voices_path: Optional[Path] = None) -> int:
+    """Reload active character voice profiles in priority order: curated -> user JSON -> bundled JSON."""
+    global ALL_CHARACTER_VOICE_PROFILES, _COMPILED_VOICE_PROFILES, _ACTIVE_USER_VOICES_PATH
+
+    seen_names: Set[str] = {name.lower() for name, _t, _n in CHARACTER_VOICE_PROFILES}
+    seen_triggers: Set[str] = {
+        t.lower()
+        for _name, triggers, _note in CHARACTER_VOICE_PROFILES
+        for t in triggers
+    }
+
+    resolved_user_path = Path(user_voices_path) if user_voices_path is not None else None
+    user_profiles: Tuple[Tuple[str, Tuple[str, ...], str], ...] = ()
+    if resolved_user_path is not None and resolved_user_path.is_file():
+        user_profiles = _load_external_voice_profiles(
+            resolved_user_path,
+            excluded_names=seen_names,
+            excluded_triggers=seen_triggers,
+        )
+        for name, triggers, _note in user_profiles:
+            seen_names.add(name.lower())
+            seen_triggers.update(t.lower() for t in triggers)
+
+    bundled_profiles = _load_external_voice_profiles(
+        _BUNDLED_VOICES_PATH,
+        excluded_names=seen_names,
+        excluded_triggers=seen_triggers,
+    )
+
+    combined = CHARACTER_VOICE_PROFILES + user_profiles + bundled_profiles
+    compiled = tuple(
+        (name, tuple(_compile_trigger(t) for t in triggers), note)
+        for name, triggers, note in combined
+    )
+
+    with _VOICE_LOCK:
+        ALL_CHARACTER_VOICE_PROFILES = combined
+        _COMPILED_VOICE_PROFILES = compiled
+        _ACTIVE_USER_VOICES_PATH = resolved_user_path
+        return len(ALL_CHARACTER_VOICE_PROFILES)
+
+
+reload_character_voices(None)
 
 
 def _trigger_matches(text: str, trigger: str) -> bool:
@@ -231,8 +287,10 @@ def build_character_voice_context(text: str, max_characters: int = 8) -> str:
     """Return concise voice guidelines for the most prominent characters mentioned in the chunk."""
     if not text or not text.strip():
         return ""
+    with _VOICE_LOCK:
+        compiled_profiles = _COMPILED_VOICE_PROFILES
     scored: List[Tuple[int, int, str]] = []
-    for order_idx, (_name, patterns, note) in enumerate(_COMPILED_VOICE_PROFILES):
+    for order_idx, (_name, patterns, note) in enumerate(compiled_profiles):
         hits = sum(len(pat.findall(text)) for pat in patterns)
         if hits > 0:
             scored.append((-hits, order_idx, f"- {note}"))

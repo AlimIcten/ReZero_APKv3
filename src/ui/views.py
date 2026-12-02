@@ -958,6 +958,11 @@ class ModelsGlossaryView(ControllerScreen):
             self.dismiss_actions()
             self.controller._on_import_glossary_backup()
 
+        def do_sync(_):
+            self.dismiss_actions()
+            self.controller._on_sync_glossary_now()
+
+        content.add_widget(_button('Sözlük ve Karakterleri Şimdi Tara', do_sync, C_PRIMARY_CONTAINER, radius_val=dp(20)))
         content.add_widget(_button('Özel Terimleri Dışa Aktar (JSON)', do_export, C_PRIMARY, radius_val=dp(20)))
         content.add_widget(_button('Yedekten İçe Aktar (Birleştir)', do_import, C_SURFACE_CONTAINER, radius_val=dp(20)))
         scroll.add_widget(content)
@@ -1027,6 +1032,46 @@ class ModelsGlossaryView(ControllerScreen):
             self.gl_filter_buttons[name] = btn
         root.add_widget(filters)
 
+        self.gl_sync_card = CardBox(
+            orientation='vertical',
+            bg_color=C_CARD,
+            border_color=C_HAIRLINE,
+            radius_val=dp(14),
+            padding=[dp(10), dp(8)],
+            spacing=dp(4),
+            size_hint_y=None,
+        )
+        self.gl_sync_card.bind(minimum_height=self.gl_sync_card.setter('height'))
+        sync_top = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48), spacing=dp(8))
+        self.gl_sync_countdown_lbl = FlowLabel(
+            text='Oto tarama: İlk tarama bekliyor',
+            font_size='12sp',
+            bold=True,
+            color=C_TEXT,
+            pos_hint={'center_y': 0.5},
+        )
+        self.btn_sync_glossary_now = ModernButton(
+            text='Şimdi Tara',
+            font_size='12sp',
+            btn_color=C_PRIMARY_CONTAINER,
+            size_hint=(None, None),
+            size=(dp(100), dp(48)),
+            radius_val=dp(18),
+            visual_inset=dp(6),
+            pos_hint={'center_y': 0.5},
+        )
+        self.btn_sync_glossary_now.bind(on_release=self.controller._on_sync_glossary_now)
+        sync_top.add_widget(self.gl_sync_countdown_lbl)
+        sync_top.add_widget(self.btn_sync_glossary_now)
+        self.gl_sync_card.add_widget(sync_top)
+        self.gl_sync_detail_lbl = FlowLabel(
+            text='WCT MoS + yeni EN/JP bölümleri haftalık taranır.',
+            font_size='11sp',
+            color=C_MUTED,
+        )
+        self.gl_sync_card.add_widget(self.gl_sync_detail_lbl)
+        root.add_widget(self.gl_sync_card)
+
         self.gl_status_lbl = FlowLabel(text='Sözlük hazır.', font_size='12sp', color=C_MUTED)
         root.add_widget(self.gl_status_lbl)
 
@@ -1059,14 +1104,14 @@ class ModelsGlossaryView(ControllerScreen):
         root = self._glossary_root
         compact = self.height > 0 and self.height < dp(260)
         if compact:
-            for widget in (self._glossary_heading, self._glossary_filters, self.gl_status_lbl):
+            for widget in (self._glossary_heading, self._glossary_filters, self.gl_sync_card, self.gl_status_lbl):
                 if widget.parent is root:
                     root.remove_widget(widget)
             if not self.add_term.expanded and self.add_term.parent is root:
                 root.remove_widget(self.add_term)
         else:
             ordered = (self._glossary_heading, self.gl_search_input, self._glossary_filters,
-                       self.gl_status_lbl, self.add_term, self.gl_rv)
+                       self.gl_sync_card, self.gl_status_lbl, self.add_term, self.gl_rv)
             missing = any(w.parent is not root for w in ordered)
             if missing:
                 root.clear_widgets()

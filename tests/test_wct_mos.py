@@ -1,7 +1,18 @@
 """Unit tests for the WCT Manual of Style HTML parser and glossary comparator."""
 
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
+from urllib import error as urllib_error
 
+from src.wct_mos import (
+    CharacterVoiceEntry,
+    build_character_voices_payload,
+    fetch_wct_mos_html,
+)
 from tools.sync_wct_mos import (
     MoSEntry,
     compare_mos_with_glossary,
@@ -101,6 +112,139 @@ class WCTManualOfStyleTests(unittest.TestCase):
         # Curated Turkish profile for Subaru must remain primary (not overwritten by English MoS)
         ctx_subaru = build_character_voice_context("Subaru chuckled.")
         self.assertIn("Modern, samimi", ctx_subaru)
+
+    def test_fetch_wct_mos_html_handles_304_not_modified_and_etag(self):
+        captured_requests = []
+
+        def fake_urlopen_304(req, timeout=20.0, context=None):
+            captured_requests.append(req)
+            raise urllib_error.HTTPError(
+                url=req.full_url,
+                code=304,
+                msg="Not Modified",
+                hdrs={},
+                fp=io.BytesIO(b""),
+            )
+
+        with mock.patch("src.wct_mos.urllib_request.urlopen", side_effect=fake_urlopen_304):
+            html_text, resp_etag, not_modified = fetch_wct_mos_html(
+                url="https://example.test/mos",
+                etag='"etag-123"',
+            )
+        self.assertIsNone(html_text)
+        self.assertEqual(resp_etag, '"etag-123"')
+        self.assertTrue(not_modified)
+        self.assertEqual(captured_requests[0].get_header("If-none-match"), '"etag-123"')
+
+        class _FakeResp:
+            headers = {"ETag": '"etag-456"'}
+
+            def read(self):
+                return b"<html><body>OK</body></html>"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        with mock.patch("src.wct_mos.urllib_request.urlopen", return_value=_FakeResp()):
+            html_text, resp_etag, not_modified = fetch_wct_mos_html(
+                url="https://example.test/mos",
+                etag='"etag-123"',
+            )
+        self.assertEqual(html_text, "<html><body>OK</body></html>")
+        self.assertEqual(resp_etag, '"etag-456"')
+        self.assertFalse(not_modified)
+
+    def test_export_character_voices_json_writes_atomically_and_cleans_temp_on_error(self):
+        entries = [
+            CharacterVoiceEntry(
+                name="Zeta",
+                triggers=("Zeta",),
+                note="Zeta: Calm and terse.",
+                group="Test Group",
+                jp_name="ゼータ",
+            ),
+            CharacterVoiceEntry(
+                name="Alpha",
+                triggers=("Alpha", "アルファ"),
+                note="Alpha: Formal tone.",
+                group="Test Group",
+                jp_name="アルファ",
+            ),
+        ]
+        expected_payload = build_character_voices_payload(entries)
+        self.assertEqual([c["name"] for c in expected_payload["characters"]], ["Alpha", "Zeta"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = Path(tmpdir) / "user_character_voices.json"
+            payload = export_character_voices_json(entries, dest)
+            self.assertEqual(payload, expected_payload)
+            self.assertTrue(dest.is_file())
+            self.assertEqual(json.loads(dest.read_text(encoding="utf-8")), expected_payload)
+            # No leftover temp files in destination directory
+            self.assertEqual(list(Path(tmpdir).iterdir()), [dest])
+
+            # Simulate atomic replace failure and verify temp file cleanup + original file intact
+            with mock.patch("src.wct_mos.os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    export_character_voices_json(entries[:1], dest)
+            self.assertEqual(list(Path(tmpdir).iterdir()), [dest])
+            self.assertEqual(json.loads(dest.read_text(encoding="utf-8")), expected_payload)
+
+    def test_reload_character_voices_overlays_user_json_without_overriding_curated(self):
+        from src import character_voices
+
+        baseline_count = character_voices.reload_character_voices(None)
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                user_json = Path(tmpdir) / character_voices.USER_VOICES_FILENAME
+                entries = [
+                    # Attempt to override curated Turkish profiles (must be ignored)
+                    CharacterVoiceEntry(
+                        name="Subaru",
+                        triggers=("Subaru", "Barusu"),
+                        note="Subaru: OVERRIDDEN ENGLISH NOTE",
+                    ),
+                    CharacterVoiceEntry(
+                        name="Emilia",
+                        triggers=("Emilia",),
+                        note="Emilia: OVERRIDDEN ENGLISH NOTE",
+                    ),
+                    # Override a non-curated bundled character (user JSON wins over bundled JSON)
+                    CharacterVoiceEntry(
+                        name="Annerose Miload",
+                        triggers=("Annerose Miload", "Annerose", "アンネローゼ"),
+                        note="Annerose Miload: User-synced aristocratic voice.",
+                    ),
+                    # Add a brand new character dynamically
+                    CharacterVoiceEntry(
+                        name="Valgren Testchar",
+                        triggers=("Valgren", "ヴァルグレン"),
+                        note="Valgren Testchar: Booming ancient dragon tone.",
+                    ),
+                ]
+                export_character_voices_json(entries, user_json)
+
+                new_count = character_voices.reload_character_voices(user_json)
+                self.assertEqual(new_count, baseline_count + 1)
+                self.assertEqual(character_voices._ACTIVE_USER_VOICES_PATH, user_json)
+
+                ctx = character_voices.build_character_voice_context(
+                    "Subaru and Emilia met Valgren alongside Annerose."
+                )
+                # Curated Turkish profiles remain primary
+                self.assertIn("Modern, samimi", ctx)
+                self.assertIn("Nazik, yumuşak", ctx)
+                self.assertNotIn("OVERRIDDEN ENGLISH NOTE", ctx)
+                # User JSON overrides bundled JSON and adds new characters
+                self.assertIn("Annerose Miload: User-synced aristocratic voice.", ctx)
+                self.assertIn("Valgren Testchar: Booming ancient dragon tone.", ctx)
+        finally:
+            restored_count = character_voices.reload_character_voices(None)
+            self.assertEqual(restored_count, baseline_count)
+            self.assertIsNone(character_voices._ACTIVE_USER_VOICES_PATH)
 
 
 if __name__ == "__main__":

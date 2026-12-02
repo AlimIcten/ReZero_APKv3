@@ -174,6 +174,10 @@ class EMTAppLayout(BoxLayout):
     gl_search_input = ViewAttribute("models_screen", "gl_search_input")
     gl_src_input = ViewAttribute("models_screen", "gl_src_input", prepare="ensure_term_content")
     gl_status_lbl = ViewAttribute("models_screen", "gl_status_lbl")
+    gl_sync_card = ViewAttribute("models_screen", "gl_sync_card")
+    gl_sync_countdown_lbl = ViewAttribute("models_screen", "gl_sync_countdown_lbl")
+    gl_sync_detail_lbl = ViewAttribute("models_screen", "gl_sync_detail_lbl")
+    btn_sync_glossary_now = ViewAttribute("models_screen", "btn_sync_glossary_now")
     gl_tr_input = ViewAttribute("models_screen", "gl_tr_input", prepare="ensure_term_content")
     models_list_box = ViewAttribute("settings_screen", "models_list_box", prepare="ensure_models_content")
     models_status_lbl = ViewAttribute("settings_screen", "models_status_lbl", prepare="ensure_models_content")
@@ -317,6 +321,9 @@ class EMTAppLayout(BoxLayout):
         self._app_update_checking = False
         self._app_update_downloading = False
         self._app_update_cancel = threading.Event()
+        self._glossary_syncing = False
+        self._glossary_sync_cancel = threading.Event()
+        self._glossary_sig = None
         self._app_update_banner = CardBox(
             orientation='horizontal',
             padding=[dp(12), dp(6)],
@@ -546,6 +553,7 @@ class EMTAppLayout(BoxLayout):
         self.refresh_smart_resume_banner(auto_fill_initial=True)
         self._maybe_run_periodic_check_on_startup()
         self._maybe_check_app_update_on_startup()
+        self._maybe_sync_glossary_on_startup()
 
     # ---------------- ÜST BAR & SEKMELER ----------------
 
@@ -754,6 +762,7 @@ class EMTAppLayout(BoxLayout):
             self.refresh_library_list()
         elif tab_name == "models":
             self.refresh_glossary_list()
+            self._refresh_glossary_sync_status()
         elif tab_name == "settings":
             if platform == "android":
                 now_ts = time.monotonic()
@@ -1963,6 +1972,189 @@ class EMTAppLayout(BoxLayout):
         pending = getattr(self, "_confirm_delete_term", None)
         if pending and time.monotonic() > pending[1]:
             self._confirm_delete_term = None
+
+    @staticmethod
+    def _format_sync_cursor(prefix: str, cursor) -> str:
+        if not cursor:
+            return ""
+        if isinstance(cursor, dict):
+            arc = cursor.get("arc")
+            ch = cursor.get("chapter") or cursor.get("chapter_key") or cursor.get("last_chapter")
+            if arc is not None and ch:
+                return f"{prefix} Arc {arc}/{ch}"
+            if arc is not None:
+                return f"{prefix} Arc {arc}"
+            if ch:
+                return f"{prefix} {ch}"
+            return ""
+        text = str(cursor).strip()
+        if not text:
+            return ""
+        if text.lower().startswith(prefix.lower()):
+            return text
+        return f"{prefix} {text}"
+
+    def _format_glossary_sync_detail(self, status) -> str:
+        parts = []
+        last_summary = getattr(status, "last_summary", None)
+        if isinstance(last_summary, str) and last_summary.strip():
+            parts.append(last_summary.strip())
+        elif isinstance(last_summary, dict) and last_summary:
+            summary_bits = []
+            added = last_summary.get("added_terms") or 0
+            resolved = last_summary.get("resolved_conflicts") or 0
+            voices = last_summary.get("updated_voices") or 0
+            if added:
+                summary_bits.append(f"+{added} terim")
+            if resolved:
+                summary_bits.append(f"{resolved} çakışma")
+            if voices:
+                summary_bits.append(f"{voices} karakter")
+            if summary_bits:
+                parts.append(" · ".join(summary_bits))
+
+        wct_txt = self._format_sync_cursor("WCT", getattr(status, "wct_cursor", None))
+        if wct_txt:
+            parts.append(wct_txt)
+        syo_txt = self._format_sync_cursor("Syo", getattr(status, "syosetu_cursor", None))
+        if syo_txt:
+            parts.append(syo_txt)
+        if parts:
+            return " · ".join(parts)
+        return "WCT MoS + yeni EN/JP bölümleri haftalık taranır."
+
+    def _refresh_glossary_sync_status(self, status=None):
+        try:
+            st = status if status is not None else self.services.get_glossary_sync_manager().get_status()
+        except Exception:
+            return
+        if st is None:
+            return
+        countdown_lbl = getattr(self.models_screen, "gl_sync_countdown_lbl", None)
+        if countdown_lbl is not None:
+            countdown_text = getattr(st, "countdown_text", None) or "İlk tarama bekliyor"
+            countdown_lbl.text = f"Oto tarama: {countdown_text}"
+        detail_lbl = getattr(self.models_screen, "gl_sync_detail_lbl", None)
+        if detail_lbl is not None and (status is not None or not self._glossary_syncing):
+            detail_lbl.text = self._format_glossary_sync_detail(st)
+
+    def _maybe_sync_glossary_on_startup(self):
+        try:
+            mgr = self.services.get_glossary_sync_manager()
+            status = mgr.get_status()
+            if self._ui_alive:
+                self._refresh_glossary_sync_status(status)
+            if not mgr.should_sync():
+                return
+        except Exception:
+            return
+        if (
+            getattr(self, "is_translating", False)
+            or getattr(self, "is_running", False)
+            or self._glossary_syncing
+        ):
+            return
+        self._start_glossary_sync(force=False)
+
+    def _on_sync_glossary_now(self, instance=None):
+        if self._glossary_syncing:
+            self.update_status("Sözlük taraması zaten sürüyor…", transient=True)
+            return
+        self._start_glossary_sync(force=True)
+
+    def _start_glossary_sync(self, *, force: bool):
+        self._glossary_syncing = True
+        self._glossary_sync_cancel.clear()
+
+        btn = getattr(self.models_screen, "btn_sync_glossary_now", None)
+        if btn is not None:
+            btn.disabled = True
+            btn.text = "Taranıyor…"
+        detail_lbl = getattr(self.models_screen, "gl_sync_detail_lbl", None)
+        if detail_lbl is not None:
+            detail_lbl.text = "WCT MoS ve yeni bölümler taranıyor…"
+
+        def _progress(msg):
+            text = str(msg or "").strip()
+            if not text:
+                return
+
+            def _apply_progress(dt, m=text):
+                if not self._ui_alive or not self._glossary_syncing:
+                    return
+                lbl = getattr(self.models_screen, "gl_sync_detail_lbl", None)
+                if lbl is not None:
+                    lbl.text = m
+
+            self._ui_jobs.schedule(_apply_progress)
+
+        def _worker():
+            try:
+                mgr = self.services.get_glossary_sync_manager()
+                res = mgr.sync_now(
+                    force=force,
+                    progress_cb=_progress,
+                    cancel_event=self._glossary_sync_cancel,
+                )
+
+                def _done(dt, result=res):
+                    self._glossary_syncing = False
+                    b = getattr(self.models_screen, "btn_sync_glossary_now", None)
+                    if b is not None:
+                        b.disabled = False
+                        b.text = "Şimdi Tara"
+                    if not self._ui_alive:
+                        return
+                    st = getattr(result, "status", None)
+                    if st is not None:
+                        self._refresh_glossary_sync_status(st)
+                    else:
+                        self._refresh_glossary_sync_status()
+                    err = getattr(result, "error", None)
+                    added = getattr(result, "added_terms", 0) or 0
+                    resolved = getattr(result, "resolved_conflicts", 0) or 0
+                    voices = getattr(result, "updated_voices", 0) or 0
+                    if err:
+                        lbl = getattr(self.models_screen, "gl_sync_detail_lbl", None)
+                        if lbl is not None:
+                            lbl.text = f"Tarama hatası: {err}"
+                        if force:
+                            self.update_status(f"Sözlük taraması başarısız: {err}", transient=True)
+                        return
+                    if added > 0 or resolved > 0:
+                        self._glossary_sig = None
+                        self._last_glossary_render_sig = None
+                        self.refresh_glossary_list()
+                    if force or added > 0 or resolved > 0 or voices > 0:
+                        summary = getattr(result, "summary_text", None) or "Sözlük taraması tamamlandı."
+                        self.update_status(summary, transient=True)
+
+                self._ui_jobs.schedule(_done)
+            except Exception as exc:
+                err_msg = str(exc)
+
+                def _err(dt, msg=err_msg):
+                    self._glossary_syncing = False
+                    b = getattr(self.models_screen, "btn_sync_glossary_now", None)
+                    if b is not None:
+                        b.disabled = False
+                        b.text = "Şimdi Tara"
+                    if not self._ui_alive:
+                        return
+                    lbl = getattr(self.models_screen, "gl_sync_detail_lbl", None)
+                    if lbl is not None:
+                        lbl.text = f"Tarama hatası: {msg}"
+                    if force:
+                        self.update_status(f"Sözlük taraması başarısız: {msg}", transient=True)
+
+                self._ui_jobs.schedule(_err)
+
+        started = self._ui_jobs.start(_worker)
+        if not started:
+            self._glossary_syncing = False
+            if btn is not None:
+                btn.disabled = False
+                btn.text = "Şimdi Tara"
             if self._ui_alive and self.sm.current == "models":
                 self.refresh_glossary_list()
 
@@ -3841,6 +4033,7 @@ class EMTTranslatorApp(App):
             self.root._ui_alive = False
             self.root._gallery_cancel.set()
             self.root._app_update_cancel.set()
+            self.root._glossary_sync_cancel.set()
             self.root._dismiss_app_update_popup()
             self.root._dismiss_battery_popup()
             self.root.library_screen.dismiss_actions()

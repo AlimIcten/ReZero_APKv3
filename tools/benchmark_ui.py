@@ -65,6 +65,15 @@ def synthetic_layout(root, *, width=360, height=800, fontscale=1, chapters=0):
                    'epub_dir': str(root / 'output'), 'log_dir': str(root / 'logs')}}))
     (root / 'user_settings.json').write_text('{"update_check_interval_hours":0}')
     (root / 'app_update_state.json').write_text(json.dumps({'schema_version': 1, 'last_check_ts': time.time()}))
+    (root / 'glossary_sync_state.json').write_text(json.dumps({
+        'schema_version': 1,
+        'last_sync_at': time.time(),
+        'mos_etag': '',
+        'mos_hash': '',
+        'wct_cursor': None,
+        'syosetu_cursor': None,
+        'last_summary': {},
+    }))
     session = AppSession(root, environment={}, platform_name='linux')
     manager = session.checkpoint_manager()
     seed_chapters(manager, chapters)
