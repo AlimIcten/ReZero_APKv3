@@ -16,8 +16,8 @@ _EN_FUNCTION_WORDS = frozenset({
 
 
 _EN_DIALOGUE_LEAK_RE = re.compile(
-    r"(?:"
-    r"\b(?:that['’]s\s+(?:right|true|all|fine|it|why|not|what)"
+    r"\b(?:"
+    r"that['’]s\s+(?:right|true|all|fine|it|why|not|what)"
     r"|of\s+course"
     r"|i\s+see"
     r"|wait\s+a\s+(?:minute|second|moment)"
@@ -32,13 +32,65 @@ _EN_DIALOGUE_LEAK_RE = re.compile(
     r"|excuse\s+me"
     r"|what\s+the\s+hell"
     r"|thank\s+you"
-    r"|i['’]m\s+sorry)\b"
-    r"|(?<![A-Za-zğüşöçıİĞÜŞÖÇ])(?:tch|tsk)(?![A-Za-zğüşöçıİĞÜŞÖÇ])"
-    r")",
+    r"|i['’]m\s+sorry"
+    r")\b",
     re.IGNORECASE,
+)
+_KATAKANA_EQUIVALENTS = {
+    "that's right": "ザッツライト",
+    "that’s right": "ザッツライト",
+    "of course": "オフコース",
+    "no way": "ノーウェイ",
+    "come on": "カモン",
+    "let's go": "レッツゴー",
+    "let’s go": "レッツゴー",
+    "thank you": "サンキュー",
+    "excuse me": "エクスキューズミー",
+    "never mind": "ネバーマインド",
+}
+_SHORT_ENGLISH_FALLBACKS = (
+    (re.compile(r"\bthat['’]s\s+right\b", re.IGNORECASE), "aynen öyle"),
+    (re.compile(r"\bof\s+course\b", re.IGNORECASE), "elbette"),
+    (re.compile(r"\bnever\s+mind\b", re.IGNORECASE), "boş ver"),
+    (re.compile(r"\bno\s+way\b", re.IGNORECASE), "olamaz"),
+    (re.compile(r"\bcome\s+on\b", re.IGNORECASE), "hadi ama"),
+    (re.compile(r"\bhold\s+on\b", re.IGNORECASE), "bir dakika"),
+    (re.compile(r"\bwait\s+a\s+(?:minute|second|moment)\b", re.IGNORECASE), "bir saniye"),
+    (re.compile(r"\bi\s+see\b", re.IGNORECASE), "anlıyorum"),
+    (re.compile(r"\boh\s+no\b", re.IGNORECASE), "olamaz"),
+    (re.compile(r"\blet['’]s\s+go\b", re.IGNORECASE), "hadi gidelim"),
+    (re.compile(r"\bthank\s+you\b", re.IGNORECASE), "teşekkürler"),
 )
 _SEPARATOR_ONLY_RE = re.compile(r"^[\s\*\-\—\―\=\~\+\_◊◆◇□■●○△▽※✦✧★☆]+$")
 _DASH_BEFORE_SUFFIX_RE = re.compile(r"(――|——)(['’][A-Za-zğüşöçıİĞÜŞÖÇ]+)")
+
+
+def _is_intentional_english_in_source(orig_text: str, leaked_lower: str, source_type: str) -> bool:
+    """Return True if the Japanese original explicitly wrote that English phrase (Latin or katakana)."""
+    if source_type == "wct":
+        return False
+    orig = orig_text or ""
+    if leaked_lower in orig.lower():
+        return True
+    kata = _KATAKANA_EQUIVALENTS.get(leaked_lower)
+    return bool(kata and kata in orig)
+
+
+def sanitize_short_english_leaks(orig_text: str, trans_text: str, source_type: str) -> str:
+    """Fallback cleanup for stubborn short English openers after repeated QA retries."""
+    if not trans_text:
+        return trans_text
+    out = trans_text
+    for pattern, tr_repl in _SHORT_ENGLISH_FALLBACKS:
+        def _replace(match):
+            matched = match.group(0)
+            if _is_intentional_english_in_source(orig_text, matched.lower(), source_type):
+                return matched
+            if matched[0].isupper():
+                return tr_repl[0].upper() + tr_repl[1:]
+            return tr_repl
+        out = pattern.sub(_replace, out)
+    return out
 
 
 def normalize_turkish_punctuation(text: str) -> str:
@@ -68,11 +120,10 @@ def has_partial_english_leak(orig_text: str, trans_text: str, source_type: str) 
     if not t_clean:
         return False
 
-    # Catch unmistakable short English dialogue/interjection leaks in both WCT and Syosetu.
-    o_low = (orig_text or "").lower()
+    # Catch unmistakable short English dialogue leaks unless intentionally written in the JP source.
     for match in _EN_DIALOGUE_LEAK_RE.finditer(t_clean):
         leaked = match.group(0).lower()
-        if source_type == "wct" or leaked not in o_low:
+        if not _is_intentional_english_in_source(orig_text, leaked, source_type):
             return True
 
     if len(t_clean) < 35:

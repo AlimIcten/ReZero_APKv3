@@ -14,6 +14,7 @@ from src.translation_qa import (
     has_partial_english_leak,
     is_severely_truncated,
     normalize_turkish_punctuation,
+    sanitize_short_english_leaks,
 )
 from src.scraper import format_fixed_turkish_title, strip_raw_title_prefix
 from src.translator import GeminiTranslator
@@ -132,7 +133,8 @@ class TranslationQualityUnitTests(unittest.TestCase):
             self.assertTrue(glossary.has_term("Zarestia"))
             self.assertTrue(glossary.has_term("Kararagi"))
 
-    def test_syosetu_english_dialogue_leak_and_interjection_caught_by_qa(self):
+    def test_syosetu_english_dialogue_leak_preserves_intentional_english_and_interjections(self):
+        # Unintended English opener on pure Japanese dialogue is caught
         self.assertTrue(
             has_partial_english_leak(
                 "「そうよね！　一回失敗したことを何回やっても無駄よね。」",
@@ -140,24 +142,55 @@ class TranslationQualityUnitTests(unittest.TestCase):
                 "syosetu",
             )
         )
-        self.assertTrue(
-            has_partial_english_leak(
-                "「――っ」",
-                '"—Tch."',
-                "syosetu",
-            )
-        )
         self.assertEqual(
             find_translation_issue("「そうね！」", '"That\'s right! Tam da on ikiden!"', "syosetu"),
             "partial_english_leak",
         )
+        # Interjections like Tch / Tsk are allowed
+        self.assertFalse(has_partial_english_leak("「――っ」", '"—Tch."', "syosetu"))
+        self.assertFalse(has_partial_english_leak("「ちっ」", '"Tsk, yine olmadı."', "syosetu"))
+        # Intentional English written in the Japanese original (Latin or Katakana) is preserved
         self.assertFalse(
             has_partial_english_leak(
-                "「そうよね！」",
-                '"Doğru söylüyorsun! Tam da on ikiden!"',
+                "「ザッツライト！　まさにその通りさ！」",
+                '"That\'s right! Tam olarak öyle!"',
                 "syosetu",
             )
         )
+        self.assertFalse(
+            has_partial_english_leak(
+                "「That's right! まさにその通りさ！」",
+                '"That\'s right! Tam olarak öyle!"',
+                "syosetu",
+            )
+        )
+        self.assertEqual(
+            sanitize_short_english_leaks(
+                "「そうね！」",
+                '"That\'s right! Tam da on ikiden!"',
+                "syosetu",
+            ),
+            '"Aynen öyle! Tam da on ikiden!"',
+        )
+
+    def test_stubborn_english_leak_receives_retry_hint_and_never_stalls_chunk(self):
+        seen_prompts = []
+
+        def fake_post(url, headers, payload, timeout=60.0):
+            seen_prompts.append(payload["contents"][0]["parts"][0]["text"])
+            # Model stubbornly repeats "That's right!" on every attempt
+            out = '[1] "That\'s right! Tam da on ikiden!"'
+            return {
+                "candidates": [{"content": {"parts": [{"text": out}]}}],
+                "usageMetadata": {"totalTokenCount": 40},
+            }
+
+        mgr = APIKeyManager([APIKeySlot("k1", ["m1"])])
+        tr = GeminiTranslator(api_manager=mgr, rate_limiter=RateLimiter(rpm=600, min_delay=0.0), post=fake_post)
+        results = asyncio.run(tr.translate_batch(["「そうね！　それが大正解！」"], source_type="syosetu"))
+        self.assertEqual(len(seen_prompts), 3)
+        self.assertIn("ÖNEMLİ DÜZELTME", seen_prompts[1])
+        self.assertEqual(results[0].translated, '"Aynen öyle! Tam da on ikiden!"')
 
     def test_turkish_punctuation_normalization_cleans_jp_quotes_and_dashes(self):
         self.assertEqual(

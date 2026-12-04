@@ -42,7 +42,11 @@ from .scraper import format_fixed_turkish_title, strip_raw_title_prefix
 from .character_voices import build_character_voice_context
 from .gemini_client import (GeminiClient, post_json_sync as _post_json_sync,
                             extract_text, response_tokens, parse_numbered_response, retry_delay)
-from .translation_qa import find_translation_issue, normalize_turkish_punctuation
+from .translation_qa import (
+    find_translation_issue,
+    normalize_turkish_punctuation,
+    sanitize_short_english_leaks,
+)
 
 logger = get_logger()
 
@@ -152,7 +156,7 @@ class GeminiTranslator:
     SYSTEM_INSTRUCTION_JP = """Sen "Re:Zero kara Hajimeru Isekai Seikatsu" web romanını Japoncadan Türkçeye çeviren profesyonel bir edebiyat çevirmenisin.
 
 KURALLAR:
-1. Metni akıcı, doğal ve edebi bir Türkçeye çevir; Japonca tırnak (「」/『』), çift çizgi (――) veya İngilizce ünlem/kalıp ("That's right", "Tch", "Tsk" vb.) bırakma, standart Türkçe noktalama ("...", —) kullan.
+1. Metni akıcı, doğal ve edebi bir Türkçeye çevir; Japonca tırnak (「」/『』) veya çift çizgi (――) bırakma, standart Türkçe noktalama ("...", —) kullan. Orijinal metinde özellikle İngilizce yazılmamış kısımlarda İngilizce kalıp ("That's right" vb.) bırakma.
 2. <<...>> işaretleri içindeki özel terimleri koru, işaretleri kaldırarak cümleye doğal biçimde yerleştir.
 3. Yalnızca özel karakter isimlerine eklenen saygı/hitap eklerini (-sama, -san, -kun, -chan, -tan, -dono, -sensei) isme bitişik olarak koru (Örn: Emilia-tan, Subaru-kun); normal kelimelere, unvanlara veya fiillere kesinlikle saygı eki ekleme.
 4. Sana gönderilen numaralı "[1] ...", "[2] ..." satır formatını birebir koruyarak sadece çeviriyi döndür; fazladan açıklama yazma."""
@@ -160,7 +164,7 @@ KURALLAR:
     SYSTEM_INSTRUCTION_EN = """Sen "Re:Zero kara Hajimeru Isekai Seikatsu" web romanını İngilizceden (Witch Cult Translations) Türkçeye çeviren profesyonel bir edebiyat çevirmenisin.
 
 KURALLAR:
-1. Metni akıcı, doğal ve edebi bir Türkçeye çevir; İngilizce ünlem/kalıp ("That's right", "Tch", "Tsk" vb.) bırakma, standart Türkçe noktalama ("...", —) kullan.
+1. Metni akıcı, doğal ve edebi bir Türkçeye çevir; çevrilmemiş İngilizce kalıp ("That's right" vb.) bırakma, standart Türkçe noktalama ("...", —) kullan.
 2. Özel karakter isimlerini (Subaru, Emilia, Beatrice, Rem, Ram, Roswaal, Garfiel, Otto, Vincent Vollachia, Todd, Arakiya, Chisha, Yorna, Halibel vb.) ve varsa saygı eklerini (-sama, -san, -kun, -chan, -tan) olduğu gibi koru.
 3. Sana gönderilen numaralı "[1] ...", "[2] ..." satır formatını birebir koruyarak sadece çeviriyi döndür; fazladan açıklama yazma."""
 
@@ -496,6 +500,7 @@ KURALLAR:
         overloads = 0
         failed_models = set()
         last_error = None
+        last_qa_issues: Set[str] = set()
         accepted = {}
         accepted_models = {}
         total_tokens = 0
@@ -512,8 +517,14 @@ KURALLAR:
                 failed_models.clear()
             delay = retry_delay(attempt)
             try:
-                prompt = header + "\n".join(line for i, line in enumerate(prompt_lines, 1)
-                                            if i not in accepted)
+                retry_hint = ""
+                if attempt > 0 and "partial_english_leak" in last_qa_issues:
+                    retry_hint = (
+                        "ÖNEMLİ DÜZELTME: Önceki denemede orijinalde olmayan İngilizce ifade kaldı; "
+                        "lütfen bu satırları İngilizce kalıp ('That's right' vb.) kullanmadan tamamen doğal Türkçeye çevir.\n\n"
+                    )
+                prompt = header + retry_hint + "\n".join(line for i, line in enumerate(prompt_lines, 1)
+                                                         if i not in accepted)
                 retry_temp = min(0.65, 0.3 + (attempt * 0.1))
                 response_text, tokens = await self._call_gemini(
                     prompt,
@@ -530,6 +541,7 @@ KURALLAR:
                     response_text, len(indexed_paragraphs), expected_indices=pending_indices
                 )
                 invalid_lines = []
+                qa_issues_this_try: Set[str] = set()
                 for local_idx, (_, orig_text) in enumerate(indexed_paragraphs, start=1):
                     if local_idx in accepted:
                         continue
@@ -538,17 +550,29 @@ KURALLAR:
                         cand_line = self.glossary.post_process(cand_line)
                     if cand_line:
                         cand_line = normalize_turkish_punctuation(cand_line)
-                    if is_untranslated_output(orig_text, cand_line, source_type) or (
-                        find_translation_issue(orig_text, cand_line, source_type) is not None
+                    qa_issue = find_translation_issue(orig_text, cand_line, source_type)
+                    if (
+                        attempt >= 2
+                        and qa_issue == "partial_english_leak"
+                        and not is_untranslated_output(orig_text, cand_line, source_type)
                     ):
+                        sanitized = sanitize_short_english_leaks(orig_text, cand_line, source_type)
+                        if find_translation_issue(orig_text, sanitized, source_type) is None:
+                            cand_line = sanitized
+                            qa_issue = None
+                    if is_untranslated_output(orig_text, cand_line, source_type) or qa_issue is not None:
                         invalid_lines.append(local_idx)
+                        if qa_issue:
+                            qa_issues_this_try.add(qa_issue)
                     else:
                         accepted[local_idx] = cand_line
                         accepted_models[local_idx] = key_cfg.model_name
 
                 if invalid_lines:
+                    last_qa_issues = qa_issues_this_try
+                    reason_str = f", neden: {','.join(sorted(qa_issues_this_try))}" if qa_issues_this_try else ""
                     raise EmptyResponseError(
-                        message=f"Çevrilmemiş/Japonca kalan veya boş satır tespit edildi ({len(invalid_lines)}/{len(indexed_paragraphs)} satır, indeks: {invalid_lines[:4]})"
+                        message=f"Çevrilmemiş/Japonca kalan veya boş satır tespit edildi ({len(invalid_lines)}/{len(indexed_paragraphs)} satır, indeks: {invalid_lines[:4]}{reason_str})"
                     )
 
                 duration = time.monotonic() - start_t
