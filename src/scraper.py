@@ -112,8 +112,43 @@ def strip_raw_title_prefix(raw_title: str) -> str:
         flags=re.I,
     ).strip()
 
-    # Tırnak ve Japonca köşeli parantezleri (『...』, 「...」, "...") temizle
-    s = s.strip('“”"\'『』「」').strip()
+    # Dışarıdaki eşleşen tırnak/köşeli parantez çiftlerini katman katman soy;
+    # içteki lakap parantezlerini (ör. 『『割り物』クラリッサ』 -> 『割り物』クラリッサ) bozma.
+    s = _peel_matched_outer_quotes(s)
+    return s
+
+
+def _peel_matched_outer_quotes(text: str) -> str:
+    """Peel balanced outer quote/bracket pairs without stripping unmatched inner brackets."""
+    pairs = (("『", "』"), ("「", "」"), ("“", "”"), ('"', '"'), ("'", "'"))
+    s = (text or "").strip()
+    changed = True
+    while changed and len(s) >= 2:
+        changed = False
+        for opener, closer in pairs:
+            if not (s.startswith(opener) and s.endswith(closer)):
+                continue
+            if opener == closer:
+                # Only peel symmetric quotes if there is no unclosed quote inside.
+                if s[1:-1].count(opener) % 2 == 0:
+                    s = s[1:-1].strip()
+                    changed = True
+                    break
+            else:
+                depth = 0
+                wraps_all = True
+                for idx, ch in enumerate(s):
+                    if ch == opener:
+                        depth += 1
+                    elif ch == closer:
+                        depth -= 1
+                    if depth == 0 and idx < len(s) - 1:
+                        wraps_all = False
+                        break
+                if wraps_all and depth == 0:
+                    s = s[1:-1].strip()
+                    changed = True
+                    break
     return s
 
 
@@ -126,6 +161,12 @@ def format_fixed_turkish_title(chapter_key: str, translated_core: str) -> str:
     """
     ch_k = normalize_chapter_key(chapter_key) if str(chapter_key).strip() else ""
     clean_core = strip_raw_title_prefix(translated_core)
+    if clean_core:
+        # Kalan tekil/çift Japonca tırnakları temizle; dengesiz tekil kalıntıları kaldır.
+        clean_core = clean_core.translate(str.maketrans({"「": '"', "」": '"', "『": '"', "』": '"'}))
+        if clean_core.count('"') % 2 == 1:
+            clean_core = clean_core.replace('"', " ")
+        clean_core = re.sub(r"\s{2,}", " ", clean_core).strip()
 
     if ch_k == "0" or ch_k.startswith("0."):
         prefix = "Prolog" if ch_k == "0" else f"Prolog ({ch_k})"

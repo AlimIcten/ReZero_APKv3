@@ -42,7 +42,7 @@ from .scraper import format_fixed_turkish_title, strip_raw_title_prefix
 from .character_voices import build_character_voice_context
 from .gemini_client import (GeminiClient, post_json_sync as _post_json_sync,
                             extract_text, response_tokens, parse_numbered_response, retry_delay)
-from .translation_qa import find_translation_issue
+from .translation_qa import find_translation_issue, normalize_turkish_punctuation
 
 logger = get_logger()
 
@@ -152,7 +152,7 @@ class GeminiTranslator:
     SYSTEM_INSTRUCTION_JP = """Sen "Re:Zero kara Hajimeru Isekai Seikatsu" web romanını Japoncadan Türkçeye çeviren profesyonel bir edebiyat çevirmenisin.
 
 KURALLAR:
-1. Metni akıcı, doğal ve edebi bir Türkçeye çevir.
+1. Metni akıcı, doğal ve edebi bir Türkçeye çevir; Japonca tırnak (「」/『』), çift çizgi (――) veya İngilizce ünlem/kalıp ("That's right", "Tch", "Tsk" vb.) bırakma, standart Türkçe noktalama ("...", —) kullan.
 2. <<...>> işaretleri içindeki özel terimleri koru, işaretleri kaldırarak cümleye doğal biçimde yerleştir.
 3. Yalnızca özel karakter isimlerine eklenen saygı/hitap eklerini (-sama, -san, -kun, -chan, -tan, -dono, -sensei) isme bitişik olarak koru (Örn: Emilia-tan, Subaru-kun); normal kelimelere, unvanlara veya fiillere kesinlikle saygı eki ekleme.
 4. Sana gönderilen numaralı "[1] ...", "[2] ..." satır formatını birebir koruyarak sadece çeviriyi döndür; fazladan açıklama yazma."""
@@ -160,7 +160,7 @@ KURALLAR:
     SYSTEM_INSTRUCTION_EN = """Sen "Re:Zero kara Hajimeru Isekai Seikatsu" web romanını İngilizceden (Witch Cult Translations) Türkçeye çeviren profesyonel bir edebiyat çevirmenisin.
 
 KURALLAR:
-1. Metni akıcı, doğal ve edebi bir Türkçeye çevir.
+1. Metni akıcı, doğal ve edebi bir Türkçeye çevir; İngilizce ünlem/kalıp ("That's right", "Tch", "Tsk" vb.) bırakma, standart Türkçe noktalama ("...", —) kullan.
 2. Özel karakter isimlerini (Subaru, Emilia, Beatrice, Rem, Ram, Roswaal, Garfiel, Otto, Vincent Vollachia, Todd, Arakiya, Chisha, Yorna, Halibel vb.) ve varsa saygı eklerini (-sama, -san, -kun, -chan, -tan) olduğu gibi koru.
 3. Sana gönderilen numaralı "[1] ...", "[2] ..." satır formatını birebir koruyarak sadece çeviriyi döndür; fazladan açıklama yazma."""
 
@@ -368,8 +368,9 @@ KURALLAR:
             else core_text
         )
         prompt = (
-            "Aşağıdaki başlığı doğal ve edebi bir Türkçeye çevir. "
-            "Sadece aşağıdaki başlığı Türkçeye çevir, başına kesinlikle [1] gibi numara veya açıklama yazma:\n"
+            "Aşağıdaki başlığı yazım hatasız, doğal ve edebi bir Türkçeye çevir. "
+            "Sadece aşağıdaki başlığı Türkçeye çevir, başına kesinlikle [1] gibi numara veya açıklama yazma; "
+            "Japonca tırnak (『』/「」) bırakma, varsa lakapları standart Türkçe tırnak (\"...\") içinde yaz:\n"
             f"{preprocessed}"
         )
         # Başlık çevirisinde '[1] ... numaralı formatı koru' kuralı OLMAMALI!
@@ -408,9 +409,11 @@ KURALLAR:
                 )
                 self.rate_limiter.report_success()
                 clean_title = translated.splitlines()[0].strip()
-                clean_title = re.sub(r"^\s*\[\d+\]\s*", "", clean_title).strip('"\'“”『』「」')
+                clean_title = re.sub(r"^\s*\[\d+\]\s*", "", clean_title)
                 if self.glossary:
                     clean_title = self.glossary.post_process(clean_title)
+                clean_title = normalize_turkish_punctuation(clean_title).strip()
+                clean_title = strip_raw_title_prefix(clean_title) or clean_title.strip('"\'“”『』「」').strip()
                 if is_untranslated_output(core_text, clean_title, source_type):
                     raise EmptyResponseError(message="Başlık boş veya çevrilmeden döndü")
                 if not is_arc_title and chapter_key:
@@ -533,6 +536,8 @@ KURALLAR:
                     cand_line = parsed_map.get(local_idx, "").strip()
                     if self.glossary and cand_line:
                         cand_line = self.glossary.post_process(cand_line)
+                    if cand_line:
+                        cand_line = normalize_turkish_punctuation(cand_line)
                     if is_untranslated_output(orig_text, cand_line, source_type) or (
                         find_translation_issue(orig_text, cand_line, source_type) is not None
                     ):
@@ -870,10 +875,10 @@ KURALLAR:
                     counts[cand] += 1
         else:
             jp_candidates: Set[str] = set()
-            kata_re = re.compile(r"[\u30a1-\u30faー・]{3,12}")
+            kata_re = re.compile(r"[\u30a1-\u30faー・]{3,}")
             for m in kata_re.findall(full_text):
                 cand = m.lstrip("・ー").rstrip("・")
-                if len(cand) >= 3:
+                if 3 <= len(cand) <= 18:
                     jp_candidates.add(cand)
 
             bracket_re = re.compile(r"『([\u4e00-\u9fff\u30a0-\u30ffの]{2,10})』")

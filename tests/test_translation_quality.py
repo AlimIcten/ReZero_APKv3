@@ -13,7 +13,9 @@ from src.translation_qa import (
     find_translation_issue,
     has_partial_english_leak,
     is_severely_truncated,
+    normalize_turkish_punctuation,
 )
+from src.scraper import format_fixed_turkish_title, strip_raw_title_prefix
 from src.translator import GeminiTranslator
 
 
@@ -129,6 +131,63 @@ class TranslationQualityUnitTests(unittest.TestCase):
             self.assertEqual(len(added), 2)
             self.assertTrue(glossary.has_term("Zarestia"))
             self.assertTrue(glossary.has_term("Kararagi"))
+
+    def test_syosetu_english_dialogue_leak_and_interjection_caught_by_qa(self):
+        self.assertTrue(
+            has_partial_english_leak(
+                "「そうよね！　一回失敗したことを何回やっても無駄よね。」",
+                '"That’s right! Zaten bir kez çuvalladığın şeyi defalarca yapsan da sonuç aynı olur."',
+                "syosetu",
+            )
+        )
+        self.assertTrue(
+            has_partial_english_leak(
+                "「――っ」",
+                '"—Tch."',
+                "syosetu",
+            )
+        )
+        self.assertEqual(
+            find_translation_issue("「そうね！」", '"That\'s right! Tam da on ikiden!"', "syosetu"),
+            "partial_english_leak",
+        )
+        self.assertFalse(
+            has_partial_english_leak(
+                "「そうよね！」",
+                '"Doğru söylüyorsun! Tam da on ikiden!"',
+                "syosetu",
+            )
+        )
+
+    def test_turkish_punctuation_normalization_cleans_jp_quotes_and_dashes(self):
+        self.assertEqual(
+            normalize_turkish_punctuation("「Karar kriterlerinin açıklanmasıdır.」"),
+            '"Karar kriterlerinin açıklanmasıdır."',
+        )
+        self.assertEqual(
+            normalize_turkish_punctuation("――Evet, durumu gizli tutmuştum."),
+            "—Evet, durumu gizli tutmuştum.",
+        )
+        self.assertEqual(
+            normalize_turkish_punctuation("Arbalest――'in o eski hali"),
+            "Arbalest'in o eski hali",
+        )
+        self.assertEqual(normalize_turkish_punctuation("* * *"), "* * *")
+
+    def test_nested_japanese_title_brackets_peel_cleanly_without_stray_quote(self):
+        self.assertEqual(
+            strip_raw_title_prefix("第十章４３　『『割り物』クラリッサ』"),
+            "『割り物』クラリッサ",
+        )
+        self.assertEqual(
+            strip_raw_title_prefix("第十章４１　『君の価値は』"),
+            "君の価値は",
+        )
+        formatted = format_fixed_turkish_title("43", 'Karışık İçecekler』Clarissa')
+        self.assertNotIn("』", formatted)
+        self.assertEqual(formatted, "Bölüm 43: Karışık İçecekler Clarissa")
+        balanced = format_fixed_turkish_title("43", '"Kırılgan" Clarissa')
+        self.assertEqual(balanced, 'Bölüm 43: "Kırılgan" Clarissa')
 
 
 if __name__ == "__main__":

@@ -15,11 +15,66 @@ _EN_FUNCTION_WORDS = frozenset({
 })
 
 
+_EN_DIALOGUE_LEAK_RE = re.compile(
+    r"(?:"
+    r"\b(?:that['’]s\s+(?:right|true|all|fine|it|why|not|what)"
+    r"|of\s+course"
+    r"|i\s+see"
+    r"|wait\s+a\s+(?:minute|second|moment)"
+    r"|hold\s+on"
+    r"|never\s+mind"
+    r"|no\s+way"
+    r"|come\s+on"
+    r"|let['’]s\s+go"
+    r"|oh\s+no"
+    r"|you\s+know"
+    r"|by\s+the\s+way"
+    r"|excuse\s+me"
+    r"|what\s+the\s+hell"
+    r"|thank\s+you"
+    r"|i['’]m\s+sorry)\b"
+    r"|(?<![A-Za-zğüşöçıİĞÜŞÖÇ])(?:tch|tsk)(?![A-Za-zğüşöçıİĞÜŞÖÇ])"
+    r")",
+    re.IGNORECASE,
+)
+_SEPARATOR_ONLY_RE = re.compile(r"^[\s\*\-\—\―\=\~\+\_◊◆◇□■●○△▽※✦✧★☆]+$")
+_DASH_BEFORE_SUFFIX_RE = re.compile(r"(――|——)(['’][A-Za-zğüşöçıİĞÜŞÖÇ]+)")
+
+
+def normalize_turkish_punctuation(text: str) -> str:
+    """Normalize leftover Japanese quotes/dashes into clean Turkish typography."""
+    if not text:
+        return text
+    stripped = text.strip()
+    if not stripped or _SEPARATOR_ONLY_RE.match(stripped):
+        return text
+
+    out = text
+    # Strip Japanese brackets right inside already-quoted ASCII quotes: "「...」" -> "..."
+    out = re.sub(r'(["“])[「『]+', r'\1', out)
+    out = re.sub(r'[」』]+(["”])', r'\1', out)
+    # Convert remaining Japanese corner brackets to standard Turkish double quotes.
+    out = out.translate(str.maketrans({"「": '"', "」": '"', "『": '"', "』": '"'}))
+    # Fix malformed dash-before-Turkish-apostrophe collisions like "Arbalest――'in".
+    out = _DASH_BEFORE_SUFFIX_RE.sub(r"\2", out)
+    # Convert Japanese double horizontal bar / double em-dash to a single em-dash.
+    out = re.sub(r"―{2,}|—{2,}", "—", out)
+    return out
+
+
 def has_partial_english_leak(orig_text: str, trans_text: str, source_type: str) -> bool:
-    """Detect untranslated English clauses leaked inside a Turkish translation."""
-    if source_type != "wct":
-        return False
+    """Detect untranslated English clauses or interjections leaked inside a Turkish translation."""
     t_clean = (trans_text or "").strip()
+    if not t_clean:
+        return False
+
+    # Catch unmistakable short English dialogue/interjection leaks in both WCT and Syosetu.
+    o_low = (orig_text or "").lower()
+    for match in _EN_DIALOGUE_LEAK_RE.finditer(t_clean):
+        leaked = match.group(0).lower()
+        if source_type == "wct" or leaked not in o_low:
+            return True
+
     if len(t_clean) < 35:
         return False
     words = [w.lower() for w in _ASCII_WORD_RE.findall(t_clean)]

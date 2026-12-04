@@ -75,6 +75,9 @@ class GlossaryQualityGuardrailTests(unittest.TestCase):
             ("殺人は", "Cinayet..."),
             ("ハリベル", "Halibelテスト"),
             ("Aldebaran", "Aldebaran..."),
+            ("アル・", "Al"),
+            ("・アル", "Al"),
+            ("ーテスト", "Test"),
         ]:
             self.assertFalse(
                 is_valid_glossary_term(bad_src, bad_tr, strict_auto=True),
@@ -85,6 +88,7 @@ class GlossaryQualityGuardrailTests(unittest.TestCase):
             ("陽剣", "Yang Kılıcı"),
             ("ハリベル", "Halibel"),
             ("剣聖の加護", "Kılıç Azizi İlahi Koruması"),
+            ("カペラ・エメラダ・ルグニカ", "Capella Emerada Lugunica"),
             ("Jamal Aurélie", "Jamal Aurélie"),
             ("Sirius Romanée-Conti", "Sirius Romanée-Conti"),
         ]:
@@ -162,6 +166,24 @@ class GlossaryQualityGuardrailTests(unittest.TestCase):
             )
             self.assertIn("クーゲルシュライバー", cands)
             self.assertNotIn("クーゲルシュライバ", cands)
+
+    def test_long_katakana_name_is_not_sliced_at_12_chars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gpath = Path(tmp) / "glossary.json"
+            gpath.write_text("{}", encoding="utf-8")
+            gl = Glossary(str(gpath), user_dir=Path(tmp))
+            mgr = APIKeyManager([APIKeySlot("k1", ["m1"])])
+            tr = GeminiTranslator(mgr, RateLimiter(rpm=600, min_delay=0.0), glossary=gl)
+            cands = tr._mine_frequent_unknown_candidates(
+                [
+                    "カペラ・エメラダ・ルグニカが笑った。",
+                    "カペラ・エメラダ・ルグニカは手を広げた。",
+                ],
+                source_type="syosetu",
+                min_freq=2,
+            )
+            self.assertIn("カペラ・エメラダ・ルグニカ", cands)
+            self.assertNotIn("カペラ・エメラダ・ルグニ", cands)
 
     def test_expand_glossary_parser_and_validator(self):
         raw = json.dumps(

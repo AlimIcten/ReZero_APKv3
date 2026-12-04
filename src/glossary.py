@@ -171,7 +171,11 @@ def is_valid_glossary_term(source_term: str, target_term: str, strict_auto: bool
                 return False
     else:
         # Japonca / CJK Kuralları
-        if len(s) > 12:
+        if s.startswith(("・", "ー")) or s.endswith("・"):
+            return False
+        is_pure_katakana = bool(re.fullmatch(r"[\u30a0-\u30ff・ー]+", s))
+        max_jp_len = 18 if is_pure_katakana else 12
+        if len(s) > max_jp_len:
             return False
         if s in AUTO_STOPWORDS_JP:
             return False
