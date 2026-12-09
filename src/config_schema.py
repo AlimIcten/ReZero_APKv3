@@ -120,6 +120,8 @@ def normalize_settings(value):
         'ui_library_filter': _choice_value({'all', 'completed', 'incomplete', 'omnibus'}),
         'ui_glossary_filter': _choice_value({'all', 'custom', 'base'}),
         'ui_reader_font_size': lambda value, name: integer_value(value, name, minimum=12, maximum=24),
+        'ui_theme': _choice_value({'emilia', 'rem', 'beatrice', 'subaru'}),
+        'ui_reader_theme': _choice_value({'same', 'emilia', 'rem', 'beatrice', 'subaru'}),
     }
     for key, validate in validators.items():
         if key in data:

@@ -119,5 +119,65 @@ class UIThemeTests(unittest.TestCase):
         self.assertEqual(tuple(btn._dot_c.rgba), C_TRANSPARENT)
 
 
+class CharacterThemesTests(unittest.TestCase):
+    def tearDown(self):
+        from src.ui import theme
+        if hasattr(theme, 'set_active_theme'):
+            theme.set_active_theme(theme.DEFAULT_THEME_ID)
+
+    def test_all_four_character_themes_exist_and_meet_wcag_aa_contrast(self):
+        from src.ui import theme
+        self.assertEqual(theme.THEME_ORDER, ('emilia', 'rem', 'beatrice', 'subaru'))
+        required = (
+            'bg', 'bg_deep', 'surface', 'elevated', 'border', 'divider',
+            'accent', 'accent_soft', 'on_accent', 'text', 'text_sec', 'text_muted',
+            'success_bg', 'success_fg', 'warn_bg', 'warn_fg', 'danger_bg', 'danger_fg',
+            'nav_bg',
+        )
+        for tid in theme.THEME_ORDER:
+            pal = theme.get_theme(tid)
+            self.assertEqual(pal['id'], tid)
+            for key in required:
+                self.assertIn(key, pal, f'{tid} missing {key}')
+            with self.subTest(theme=tid):
+                self.assertGreaterEqual(theme.contrast_ratio(pal['text'], pal['bg']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['text'], pal['surface']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['text_sec'], pal['surface']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['on_accent'], pal['accent']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['accent'], pal['surface']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['success_fg'], pal['success_bg']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['warn_fg'], pal['warn_bg']), 4.5)
+                self.assertGreaterEqual(theme.contrast_ratio(pal['danger_fg'], pal['danger_bg']), 4.5)
+
+    def test_theme_fallback_and_reader_theme_resolution(self):
+        from src.ui import theme
+        self.assertEqual(theme.get_theme(None)['id'], 'emilia')
+        self.assertEqual(theme.get_theme('nonexistent')['id'], 'emilia')
+        self.assertEqual(theme.resolve_reader_theme('emilia', 'same')['id'], 'emilia')
+        self.assertEqual(theme.resolve_reader_theme('emilia', 'beatrice')['id'], 'beatrice')
+        self.assertEqual(theme.resolve_reader_theme('rem', 'invalid')['id'], 'rem')
+
+    def test_set_active_theme_updates_module_tokens_and_restores(self):
+        from src.ui import theme
+        beatrice = theme.set_active_theme('beatrice')
+        self.assertEqual(theme.get_active_theme()['id'], 'beatrice')
+        self.assertEqual(theme.C_BG, beatrice['bg'])
+        self.assertEqual(theme.C_PRIMARY, beatrice['accent'])
+        self.assertTrue(beatrice['is_light'])
+
+    def test_config_schema_validates_ui_theme_and_reader_theme(self):
+        from src.config_schema import normalize_settings
+        from src.exceptions import ConfigValidationError
+        valid = normalize_settings({'ui_theme': 'beatrice', 'ui_reader_theme': 'subaru'})
+        self.assertEqual(valid['ui_theme'], 'beatrice')
+        self.assertEqual(valid['ui_reader_theme'], 'subaru')
+        valid_same = normalize_settings({'ui_reader_theme': 'same'})
+        self.assertEqual(valid_same['ui_reader_theme'], 'same')
+        with self.assertRaises(ConfigValidationError):
+            normalize_settings({'ui_theme': 'priscilla'})
+        with self.assertRaises(ConfigValidationError):
+            normalize_settings({'ui_reader_theme': 'invalid'})
+
+
 if __name__ == '__main__':
     unittest.main()
