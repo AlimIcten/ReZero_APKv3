@@ -464,6 +464,46 @@ class UINavigationTests(unittest.TestCase):
                 layout.switch_tab('library')
                 lib_refresh.assert_not_called()
 
+    def test_floating_nav_bar_and_live_character_theme_switch(self):
+        from src.ui import theme
+        from src.ui.widgets import DividerLine, FloatingNavBar
+        from tools.benchmark_ui import synthetic_layout
+        self.addCleanup(lambda: theme.set_active_theme(theme.DEFAULT_THEME_ID))
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
+            self.assertIsInstance(layout._navigation_bar, FloatingNavBar)
+            self.assertGreaterEqual(layout._navigation_bar.radius_val, 18)
+            div = DividerLine()
+            self.assertEqual(tuple(div._c.rgba), theme.get_active_theme()['divider'])
+
+            layout.apply_character_theme('beatrice', persist=False)
+            self.settle(layout)
+            beatrice = theme.get_theme('beatrice')
+            self.assertEqual(theme.get_active_theme()['id'], 'beatrice')
+            self.assertEqual(tuple(layout._bg_c.rgba), beatrice['bg'])
+            self.assertEqual(tuple(layout._navigation_bar.bg_color), beatrice['nav_bg'])
+            self.assertEqual(tuple(layout._navigation_bar._active_c.rgba), beatrice['accent'])
+
+            layout.apply_character_theme('subaru', persist=False)
+            self.settle(layout)
+            subaru = theme.get_theme('subaru')
+            self.assertEqual(tuple(layout._bg_c.rgba), subaru['bg'])
+            self.assertEqual(tuple(layout._navigation_bar._active_c.rgba), subaru['accent'])
+
+    def test_rapid_tab_transitions_cancel_previous_animations_and_end_opaque(self):
+        from kivy.animation import Animation
+        from tools.benchmark_ui import synthetic_layout
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
+            for tab in ('toc', 'library', 'gallery', 'models', 'translate', 'library'):
+                layout.switch_tab(tab, animate=True)
+            # Tick animations to completion
+            for _ in range(15):
+                self.settle(layout)
+            self.assertEqual(layout.sm.current, 'library')
+            self.assertAlmostEqual(layout.sm.current_screen.opacity, 1.0, places=2)
+            # Cancel animations cleanly on shutdown
+            layout.on_stop()
+            Animation.cancel_all(layout.sm.current_screen)
+
 
 if __name__ == '__main__':
     unittest.main()

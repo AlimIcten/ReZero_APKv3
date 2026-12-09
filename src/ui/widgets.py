@@ -5,6 +5,7 @@ from math import hypot
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from kivy.animation import Animation
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
@@ -32,6 +33,7 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 from kivy.utils import platform
 
+from . import theme as _theme
 from .theme import (
     C_BG, C_BG_DEEP, C_SURFACE_LOW, C_CARD, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
     C_CARD_BORDER, C_HAIRLINE, C_TRANSPARENT, C_INPUT_BG,
@@ -285,9 +287,12 @@ class NavigationButton(ButtonBehavior, Widget):
         self._paint()
 
     def _paint(self, *args):
-        self._label_ink.rgba = C_ACCENT if self.active else C_MUTED
+        self._label_ink.rgba = _theme.C_ACCENT if self.active else _theme.C_MUTED
         if self.parent is not None and hasattr(self.parent, '_update_icons'):
             self.parent._update_icons()
+
+    def apply_theme(self, pal):
+        self._paint()
 
 
 class HeaderIconButton(NavigationButton):
@@ -328,14 +333,14 @@ class HeaderIconButton(NavigationButton):
         self._bg_rect.size = bg_size
         self._bg_rect.radius = [max(1.0, min(bg_size) / 2.0)]
         if self.active:
-            self._bg_c.rgba = C_PRIMARY_CONTAINER
-            self._icon_c.rgba = C_ACCENT
+            self._bg_c.rgba = _theme.C_PRIMARY_CONTAINER
+            self._icon_c.rgba = _theme.C_ACCENT
         elif self.state == 'down':
-            self._bg_c.rgba = C_SURFACE_CONTAINER
-            self._icon_c.rgba = C_TEXT
+            self._bg_c.rgba = _theme.C_SURFACE_CONTAINER
+            self._icon_c.rgba = _theme.C_TEXT
         else:
             self._bg_c.rgba = self.bg_color
-            self._icon_c.rgba = C_MUTED
+            self._icon_c.rgba = _theme.C_MUTED
         icon_size = dp(22)
         self._icon_mesh.vertices, self._icon_mesh.indices = _icon_mesh(
             self.kind,
@@ -347,7 +352,10 @@ class HeaderIconButton(NavigationButton):
         dot_d = dp(8)
         self._dot_rect.pos = (self.right - dp(14), self.top - dp(14))
         self._dot_rect.size = (dot_d, dot_d)
-        self._dot_c.rgba = C_PRIMARY if self.show_dot else C_TRANSPARENT
+        self._dot_c.rgba = _theme.C_PRIMARY if self.show_dot else C_TRANSPARENT
+
+    def apply_theme(self, pal):
+        self._paint()
 
 
 class CardBox(BoxLayout):
@@ -385,37 +393,62 @@ class CardBox(BoxLayout):
         if self.border_color and len(self.border_color) >= 4 and self.border_color[3] > 0:
             self._update_canvas()
 
+class DividerLine(Widget):
+    """Minimal 1dp horizontal hairline separator."""
+    def __init__(self, color=None, **kwargs):
+        kwargs.setdefault('size_hint_y', None)
+        kwargs.setdefault('height', dp(1))
+        super().__init__(**kwargs)
+        with self.canvas:
+            self._c = Color(*(color if color is not None else _theme.C_DIVIDER))
+            self._rect = Rectangle(pos=self.pos, size=self.size)
+        self.bind(pos=self._sync, size=self._sync)
+
+    def _sync(self, *args):
+        self._rect.pos = self.pos
+        self._rect.size = (max(0.0, float(self.width)), max(0.0, float(self.height)))
+
+    def apply_theme(self, pal):
+        self._c.rgba = pal['divider']
+
+
 class NavigationBar(CardBox):
-    """Material 3 navigation bar: 5 batched tabs with pill behind the active icon."""
+    """v3 Modern Minimal floating pill navigation bar with sliding active pill."""
     compact = BooleanProperty(False)
 
     def __init__(self, **kwargs):
-        kwargs.setdefault('bg_color', C_SURFACE_LOW)
-        kwargs.setdefault('border_color', C_TRANSPARENT)
-        kwargs.setdefault('radius_val', dp(0))
+        kwargs.setdefault('bg_color', _theme.C_NAV_BG)
+        kwargs.setdefault('border_color', _theme.C_HAIRLINE)
+        kwargs.setdefault('radius_val', dp(24))
         super().__init__(**kwargs)
+        self._last_active_child = None
         with self.canvas.before:
-            Color(*C_NAV_PILL)
-            self._selection = RoundedRectangle(size=(0, 0), radius=[dp(14)])
-            Color(*C_MUTED)
+            self._sel_c = Color(*_theme.C_NAV_PILL)
+            self._selection = RoundedRectangle(size=(0, 0), radius=[dp(16)])
+            self._inactive_c = Color(*_theme.C_MUTED)
             self._inactive_icons = Mesh(vertices=[], indices=[], mode='triangles')
-            Color(*C_ACCENT)
+            self._active_c = Color(*_theme.C_ACCENT)
             self._active_icons = Mesh(vertices=[], indices=[], mode='triangles')
-        with self.canvas.after:
-            Color(*C_HAIRLINE)
-            self._top_divider = Rectangle(pos=(self.x, self.top - dp(1)), size=(self.width, dp(1)))
         self.bind(compact=self._update_icons, pos=self._update_icons, size=self._update_icons)
+
+    def apply_theme(self, pal):
+        self.bg_color = list(pal['nav_bg'])
+        self.border_color = list(pal['border'])
+        self._sel_c.rgba = pal['accent_soft']
+        self._inactive_c.rgba = pal['text_muted']
+        self._active_c.rgba = pal['accent']
+        for child in self.children:
+            if isinstance(child, NavigationButton):
+                child.apply_theme(pal)
+        self._update_icons(animate=False)
 
     def do_layout(self, *args):
         super().do_layout(*args)
-        self._update_icons()
+        self._update_icons(animate=False)
 
-    def _update_icons(self, *args):
+    def _update_icons(self, *args, animate=True):
         if not hasattr(self, '_selection'):
             return
-        if hasattr(self, '_top_divider'):
-            self._top_divider.pos = (self.x, max(self.y, self.top - dp(1)))
-            self._top_divider.size = (max(0.0, float(self.width)), dp(1) if self.height > 0 else 0.0)
         groups = {False: ([], []), True: ([], [])}
         active = None
         active_icon_center_y = 0.0
@@ -423,8 +456,8 @@ class NavigationBar(CardBox):
             if not isinstance(child, NavigationButton):
                 continue
             child.label.opacity = 0 if self.compact else 1
-            icon_size = dp(20)
-            icon_y = child.center_y - icon_size / 2 if self.compact else child.top - dp(26)
+            icon_size = dp(19)
+            icon_y = child.center_y - icon_size / 2 if self.compact else child.top - dp(25)
             vertices, indices = _icon_mesh(child.kind, child.center_x - icon_size / 2,
                                           icon_y, icon_size, icon_size)
             target, elements = groups[bool(child.active)]
@@ -436,15 +469,32 @@ class NavigationBar(CardBox):
                 active_icon_center_y = icon_y + icon_size / 2
         self._inactive_icons.vertices, self._inactive_icons.indices = groups[False]
         self._active_icons.vertices, self._active_icons.indices = groups[True]
-        if active is not None:
-            pill_w = min(dp(56), max(dp(36), active.width - dp(8)))
-            pill_h = dp(28)
-            self._selection.pos = (active.center_x - pill_w / 2, active_icon_center_y - pill_h / 2)
-            self._selection.size = (pill_w, pill_h)
+        if active is not None and self.height > 0:
+            pill_w = min(dp(64), max(dp(38), active.width - dp(8)))
+            pill_h = dp(30) if not self.compact else dp(32)
+            target_pos = (active.center_x - pill_w / 2, active_icon_center_y - pill_h / 2)
+            target_size = (pill_w, pill_h)
             self._selection.radius = [pill_h / 2]
+            should_animate = (
+                animate
+                and self._last_active_child is not None
+                and self._last_active_child is not active
+                and self._selection.size[0] > 0
+            )
+            self._last_active_child = active
+            Animation.cancel_all(self._selection)
+            if should_animate:
+                Animation(pos=target_pos, size=target_size, duration=0.18, t='out_quad').start(self._selection)
+            else:
+                self._selection.pos = target_pos
+                self._selection.size = target_size
         else:
+            Animation.cancel_all(self._selection)
             self._selection.pos = self.pos
             self._selection.size = (0, 0)
+
+
+FloatingNavBar = NavigationBar
 
 
 class ModernButton(ButtonBehavior, Label):
@@ -496,11 +546,11 @@ class ModernButton(ButtonBehavior, Label):
                 self.x, self.y + inset, max(2.0, float(self.width)), max(2.0, float(rect_h)), r
             )
         if self.disabled:
-            if tuple(self.btn_color) == C_SUCCESS:
-                background = tuple(value * .75 for value in C_SUCCESS[:3]) + (1,)
+            if tuple(self.btn_color) == _theme.C_SUCCESS:
+                background = tuple(value * .75 for value in _theme.C_SUCCESS[:3]) + (1,)
             else:
-                background = C_DISABLED
-            self.color = C_MUTED
+                background = _theme.C_DISABLED
+            self.color = _theme.C_MUTED
         elif self.state == "down":
             background = tuple(value * .85 for value in self.btn_color[:3]) + (1,)
             self.color = foreground_for(background)
@@ -511,8 +561,19 @@ class ModernButton(ButtonBehavior, Label):
         self._c.rgba = background
 
 
+class CompactPillButton(ModernButton):
+    """48dp touch target with compact 40dp visual pill silhouette."""
+    def __init__(self, **kwargs):
+        kwargs.setdefault('font_size', '12.5sp')
+        kwargs.setdefault('radius_val', dp(20))
+        kwargs.setdefault('visual_inset', dp(4))
+        kwargs.setdefault('size_hint_y', None)
+        kwargs.setdefault('height', dp(48))
+        super().__init__(**kwargs)
+
+
 class SelectorButton(ModernButton):
-    """A font-independent chevron for the compact source/Arc selectors."""
+    """A font-independent chevron for controls that open a real selection list/modal."""
     def __init__(self, **kwargs):
         kwargs.setdefault('halign', 'left')
         kwargs.setdefault('shorten', True)
@@ -520,10 +581,14 @@ class SelectorButton(ModernButton):
         super().__init__(**kwargs)
         self.padding = (dp(12), 0, dp(24), 0)
         with self.canvas.after:
-            Color(*C_ACCENT)
+            self._chevron_c = Color(*_theme.C_ACCENT)
             self._chevron = Line(width=dp(1.4))
         self.bind(pos=self._layout_chevron, size=self._layout_chevron)
         self._layout_chevron()
+
+    def apply_theme(self, pal):
+        self._chevron_c.rgba = pal['accent']
+        self._redraw()
 
     def _layout_chevron(self, *args):
         self.text_size = (max(0, self.width - dp(32)), self.height)
@@ -532,18 +597,22 @@ class SelectorButton(ModernButton):
 
 
 class HeaderBanner(CardBox):
-    """Clean Material 3 top app bar without decorative banner art."""
+    """Clean v3 minimal top app bar without heavy divider clutter."""
     def __init__(self, **kwargs):
-        kwargs.setdefault('bg_color', C_BG)
+        kwargs.setdefault('bg_color', _theme.C_BG)
         kwargs.setdefault('border_color', C_TRANSPARENT)
         super().__init__(orientation='horizontal', size_hint_y=None,
-                         height=dp(56), padding=[dp(10), 0, dp(6), 0],
+                         height=dp(52), padding=[dp(10), 0, dp(6), 0],
                          spacing=dp(6), radius_val=dp(0), **kwargs)
         with self.canvas.after:
-            Color(*C_HAIRLINE)
+            self._bottom_div_c = Color(*_theme.C_DIVIDER)
             self._bottom_divider = Rectangle(pos=(self.x, self.y), size=(self.width, dp(1)))
         self.bind(pos=self._layout_divider, size=self._layout_divider)
         self._layout_divider()
+
+    def apply_theme(self, pal):
+        self.bg_color = list(pal['bg'])
+        self._bottom_div_c.rgba = pal['divider']
 
     def _layout_divider(self, *args):
         self._bottom_divider.pos = (self.x, self.y)
@@ -1559,3 +1628,65 @@ class IllustrationRecycleCard(RecycleDataViewBehavior, ButtonBehavior, CardBox):
         cb = self.open_callback
         if callable(cb) and self.item_index >= 0:
             cb(self.item_index)
+
+
+def _color_close(a, b, tol=0.03):
+    if not a or not b or len(a) < 3 or len(b) < 3:
+        return False
+    return all(abs(float(a[i]) - float(b[i])) <= tol for i in range(3))
+
+
+def _remap_color(current, prev_pal, new_pal):
+    if not current or len(current) < 4 or float(current[3]) <= 0.01:
+        return None
+    for key in (
+        'bg', 'bg_deep', 'surface', 'elevated', 'border', 'divider',
+        'accent', 'accent_soft', 'on_accent', 'on_accent_soft',
+        'text', 'text_sec', 'text_muted',
+        'success_bg', 'success_fg', 'warn_bg', 'warn_fg',
+        'danger_bg', 'danger_fg', 'nav_bg', 'disabled',
+    ):
+        old_val = prev_pal.get(key)
+        if old_val and _color_close(current, old_val):
+            return list(new_pal[key])
+    return None
+
+
+def apply_theme_to_tree(root, new_pal, prev_pal=None):
+    """Propagate a live character theme change across a Kivy widget tree."""
+    if root is None:
+        return
+    prev = prev_pal or _theme.THEMES[_theme.DEFAULT_THEME_ID]
+    for widget in root.walk(restrict=True):
+        if widget is not root and hasattr(widget, 'apply_theme') and callable(widget.apply_theme):
+            widget.apply_theme(new_pal)
+            if isinstance(widget, (NavigationBar, HeaderBanner, DividerLine)):
+                continue
+        if isinstance(widget, CardBox):
+            mapped_bg = _remap_color(widget.bg_color, prev, new_pal)
+            if mapped_bg is not None:
+                widget.bg_color = mapped_bg
+            mapped_bd = _remap_color(widget.border_color, prev, new_pal)
+            if mapped_bd is not None:
+                widget.border_color = mapped_bd
+        elif isinstance(widget, ModernButton):
+            mapped_btn = _remap_color(widget.btn_color, prev, new_pal)
+            if mapped_btn is not None:
+                widget.btn_color = mapped_btn
+            mapped_bd = _remap_color(widget.border_color, prev, new_pal)
+            if mapped_bd is not None:
+                widget.border_color = mapped_bd
+            widget._redraw()
+        elif isinstance(widget, ModernInput):
+            if hasattr(widget, '_bg_c'):
+                widget._bg_c.rgba = new_pal['elevated']
+            if hasattr(widget, '_bd_c'):
+                widget._bd_c.rgba = new_pal['accent'] if widget.ti.focus else new_pal['border']
+            widget.ti.foreground_color = new_pal['text']
+            widget.ti.hint_text_color = new_pal['text_muted']
+            widget.ti.cursor_color = new_pal['accent']
+        elif isinstance(widget, Label) and not isinstance(widget, (ModernButton, TextInput)):
+            if not isinstance(widget.parent, NavigationButton):
+                mapped_fg = _remap_color(widget.color, prev, new_pal)
+                if mapped_fg is not None:
+                    widget.color = mapped_fg

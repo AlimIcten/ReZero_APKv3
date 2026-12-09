@@ -23,6 +23,7 @@ libs_path = Path(__file__).resolve().parent / "libs"
 if libs_path.exists() and str(libs_path) not in sys.path:
     sys.path.insert(0, str(libs_path))
 
+from kivy.animation import Animation
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
@@ -61,12 +62,14 @@ from src.glossary import get_glossary
 from src.logger import get_logger, register_ui_callback, setup_logger, unregister_ui_callback
 from src.pipeline import TranslationPipeline
 from src.ui_lifecycle import UIWorkController
+from src.ui import theme as ui_theme
 from src.ui.views import (
     TranslationView, TOCView, IllustrationView, LibraryView, ModelsGlossaryView, SettingsView, ViewAttribute
 )
 from src.ui.widgets import (
-    CardBox, CrystalMark, FlowLabel, ModernButton, HeaderBanner, HeaderIconButton,
-    NavigationButton, NavigationBar, SmoothProgressBar, cancel_widget_animations, style_scrollview,
+    CardBox, CrystalMark, DividerLine, FlowLabel, ModernButton, CompactPillButton,
+    HeaderBanner, HeaderIconButton, NavigationButton, NavigationBar, FloatingNavBar,
+    SmoothProgressBar, apply_theme_to_tree, cancel_widget_animations, style_scrollview,
     TOCRecycleRow, IllustrationRecycleCard, LibraryRecycleRow, GlossaryRecycleRow,
     C_BG, C_CARD, C_CARD_BORDER, C_HAIRLINE, C_INPUT_BG, C_PRIMARY, C_PRIMARY_CONTAINER,
     C_SECONDARY, C_SECONDARY_CONTAINER, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
@@ -202,7 +205,7 @@ class EMTAppLayout(BoxLayout):
         self.services = AppSession.from_platform() if services is None else services
         self._owns_services = services is None
         with self.canvas.before:
-            Color(*C_BG)
+            self._bg_c = Color(*ui_theme.C_BG)
             self._bg_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[0])
         self.bind(
             pos=lambda inst, val: setattr(self._bg_rect, "pos", val),
@@ -245,6 +248,8 @@ class EMTAppLayout(BoxLayout):
         self._next_suggested_ch: str = "1"
         self._battery_popup: Optional[ModalView] = None
         self._last_main_tab: str = "translate"
+        self._active_theme_id: str = ui_theme.get_active_theme()['id']
+        self._reader_theme_pref: str = ui_theme.DEFAULT_READER_THEME_PREF
         self._restoring_ui_prefs: bool = False
         self._has_saved_selected_source: bool = False
         self._has_saved_translate_arc: bool = False
@@ -542,8 +547,48 @@ class EMTAppLayout(BoxLayout):
                     self._reader_modal._font_size = max(12, min(24, fs))
                 except (TypeError, ValueError):
                     pass
+            if "ui_theme" in settings:
+                self.apply_character_theme(str(settings["ui_theme"]), persist=False)
+            if "ui_reader_theme" in settings:
+                self.apply_reader_theme_pref(str(settings["ui_reader_theme"]), persist=False)
         finally:
             self._restoring_ui_prefs = False
+
+    def apply_character_theme(self, theme_id: str, *, persist: bool = True):
+        prev_pal = ui_theme.get_active_theme()
+        new_pal = ui_theme.set_active_theme(theme_id)
+        self._active_theme_id = new_pal['id']
+        if hasattr(self, '_bg_c'):
+            self._bg_c.rgba = new_pal['bg']
+        try:
+            Window.clearcolor = new_pal['bg']
+        except Exception:
+            pass
+        apply_theme_to_tree(self, new_pal, prev_pal)
+        if getattr(self, '_reader_modal', None) is not None and hasattr(self._reader_modal, 'apply_theme'):
+            self._reader_modal.apply_theme(
+                ui_theme.resolve_reader_theme(self._active_theme_id, self._reader_theme_pref)
+            )
+        if getattr(self, 'settings_screen', None) is not None and hasattr(self.settings_screen, 'sync_theme_summary'):
+            self.settings_screen.sync_theme_summary(self._active_theme_id, self._reader_theme_pref)
+        if persist:
+            self._save_ui_pref("ui_theme", new_pal['id'])
+        return new_pal
+
+    def apply_reader_theme_pref(self, pref: str, *, persist: bool = True):
+        clean = str(pref or '').strip().lower()
+        if clean != 'same' and clean not in ui_theme.THEMES:
+            clean = ui_theme.DEFAULT_READER_THEME_PREF
+        self._reader_theme_pref = clean
+        if getattr(self, '_reader_modal', None) is not None and hasattr(self._reader_modal, 'apply_theme'):
+            self._reader_modal.apply_theme(
+                ui_theme.resolve_reader_theme(self._active_theme_id, self._reader_theme_pref)
+            )
+        if getattr(self, 'settings_screen', None) is not None and hasattr(self.settings_screen, 'sync_theme_summary'):
+            self.settings_screen.sync_theme_summary(self._active_theme_id, self._reader_theme_pref)
+        if persist:
+            self._save_ui_pref("ui_reader_theme", clean)
+        return clean
 
     def _deferred_init(self, dt):
         self._prefill_api_key()
@@ -618,13 +663,13 @@ class EMTAppLayout(BoxLayout):
         header_box.add_widget(self.tab_btn_settings)
         self.add_widget(header_box)
 
-        tab_bar = NavigationBar(
+        tab_bar = FloatingNavBar(
             orientation="horizontal",
             size_hint_y=None,
             height=dp(26) + sp(36),
-            padding=[dp(4), dp(1)],
+            padding=[dp(8), dp(1)],
             spacing=dp(2),
-            radius_val=dp(0),
+            radius_val=dp(24),
         )
         self.tab_btn_translate = NavigationButton(text='Çeviri', kind='translate', active=True)
         self.tab_btn_toc = NavigationButton(text='Bölümler', kind='toc')
@@ -715,7 +760,7 @@ class EMTAppLayout(BoxLayout):
             self.tab_btn_settings.opacity = 1.0
             self.tab_btn_settings.disabled = False
 
-    def switch_tab(self, tab_name: str):
+    def switch_tab(self, tab_name: str, *, animate: bool = True):
         if tab_name != 'settings':
             self._last_main_tab = tab_name
             self._mask_api_key()
@@ -743,8 +788,16 @@ class EMTAppLayout(BoxLayout):
                 except Exception:
                     pass
                 break
-        if self.sm.current != tab_name:
+        changed = self.sm.current != tab_name
+        if changed:
+            for scr in self.sm.screens:
+                Animation.cancel_all(scr)
+                scr.opacity = 1.0
             self.sm.current = tab_name
+            if animate and getattr(self, '_ui_alive', True):
+                target_screen = self.sm.current_screen
+                target_screen.opacity = 0.0
+                Animation(opacity=1.0, duration=0.16, t='out_cubic').start(target_screen)
         self._sync_header_for_tab(tab_name)
         self._update_compact_frame()
         if tab_name == 'translate':
@@ -754,6 +807,8 @@ class EMTAppLayout(BoxLayout):
                              ('models', self.tab_btn_models), ('settings', self.tab_btn_settings)):
             if button.active != (name == tab_name):
                 button.active = name == tab_name
+        if hasattr(self._navigation_bar, '_update_icons'):
+            self._navigation_bar._update_icons(animate=animate and changed)
         if tab_name == "toc":
             self.refresh_toc_view_from_cache()
         elif tab_name == "gallery":
@@ -3264,6 +3319,15 @@ class EMTAppLayout(BoxLayout):
 
     def cancel_ui_animations(self):
         cancel_widget_animations(self)
+        if hasattr(self, 'sm') and self.sm is not None:
+            for scr in self.sm.screens:
+                Animation.cancel_all(scr)
+                scr.opacity = 1.0
+        if hasattr(self, '_navigation_bar') and hasattr(self._navigation_bar, '_selection'):
+            Animation.cancel_all(self._navigation_bar._selection)
+
+    def on_stop(self):
+        self.cancel_ui_animations()
 
     def _toggle_api_visibility(self, instance):
         self.api_key_input.ti.password = not self.api_key_input.ti.password
