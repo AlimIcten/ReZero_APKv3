@@ -482,6 +482,19 @@ class UINavigationTests(unittest.TestCase):
             self.assertEqual(tuple(layout._bg_c.rgba), beatrice['bg'])
             self.assertEqual(tuple(layout._navigation_bar.bg_color), beatrice['nav_bg'])
             self.assertEqual(tuple(layout._navigation_bar._active_c.rgba), beatrice['accent'])
+            # Non-current screens and newly built lazy tabs must also reflect Beatrice
+            layout.switch_tab('settings', animate=False)
+            layout.apply_character_theme('subaru', persist=False)
+            layout.apply_character_theme('beatrice', persist=False)
+            self.settle(layout)
+            self.assertEqual(tuple(layout._header_crystal.tint), beatrice['accent'])
+            self.assertEqual(tuple(layout.translate_screen.resume_title_lbl.color), beatrice['text'])
+            self.assertEqual(tuple(layout.translate_screen.start_btn.btn_color), beatrice['accent'])
+            # Lazy-built LibraryView opened AFTER theme change must build in Beatrice colors
+            layout.switch_tab('library', animate=False)
+            self.settle(layout)
+            self.assertEqual(tuple(layout.library_screen.tools_button.btn_color), beatrice['surface'])
+            self.assertEqual(tuple(layout.library_screen._lib_summary_label.color), beatrice['text_sec'])
 
             layout.apply_character_theme('subaru', persist=False)
             self.settle(layout)

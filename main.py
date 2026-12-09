@@ -204,6 +204,12 @@ class EMTAppLayout(BoxLayout):
 
         self.services = AppSession.from_platform() if services is None else services
         self._owns_services = services is None
+        try:
+            _boot_settings = self.services.load_user_settings()
+            if isinstance(_boot_settings, dict) and _boot_settings.get("ui_theme"):
+                ui_theme.set_active_theme(str(_boot_settings["ui_theme"]))
+        except Exception:
+            pass
         with self.canvas.before:
             self._bg_c = Color(*ui_theme.C_BG)
             self._bg_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[0])
@@ -567,6 +573,10 @@ class EMTAppLayout(BoxLayout):
         except Exception:
             pass
         apply_theme_to_tree(self, new_pal, prev_pal)
+        for detached_name in ('_global_status_card', '_app_update_banner'):
+            detached = getattr(self, detached_name, None)
+            if detached is not None and detached.parent is None:
+                apply_theme_to_tree(detached, new_pal, prev_pal)
         if getattr(self, '_reader_modal', None) is not None and hasattr(self._reader_modal, 'apply_theme'):
             self._reader_modal.apply_theme(
                 ui_theme.resolve_reader_theme(self._active_theme_id, self._reader_theme_pref)

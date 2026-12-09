@@ -153,6 +153,7 @@ class CrystalMark(Widget):
     tint = ListProperty(C_ACCENT)
 
     def __init__(self, **kwargs):
+        kwargs.setdefault('tint', list(_theme.C_ACCENT))
         super().__init__(**kwargs)
         with self.canvas:
             self._ink = Color(*self.tint)
@@ -161,6 +162,9 @@ class CrystalMark(Widget):
             self._facets = Line(width=dp(1.0))
         self.bind(pos=self._redraw, size=self._redraw, tint=self._redraw)
         self._redraw()
+
+    def apply_theme(self, pal):
+        self.tint = list(pal['accent'])
 
     def _redraw(self, *args):
         inset = min(dp(2), max(0.0, self.width / 2.0), max(0.0, self.height / 2.0))
@@ -365,6 +369,7 @@ class CardBox(BoxLayout):
     radius_val = NumericProperty(dp(16))
 
     def __init__(self, **kwargs):
+        kwargs.setdefault('bg_color', list(_theme.C_CARD))
         super().__init__(**kwargs)
         with self.canvas.before:
             self._bg_c = Color(*self.bg_color)
@@ -505,10 +510,11 @@ class ModernButton(ButtonBehavior, Label):
     visual_inset = NumericProperty(0)
 
     def __init__(self, **kwargs):
+        kwargs.setdefault('btn_color', list(_theme.C_PRIMARY))
         kwargs.setdefault('font_size', f"{TEXT_SIZE['body']}sp")
         kwargs.setdefault('halign', 'center')
         kwargs.setdefault('valign', 'middle')
-        kwargs['color'] = C_TEXT
+        kwargs['color'] = _theme.C_TEXT
         kwargs['bold'] = True
         super().__init__(**kwargs)
 
@@ -622,7 +628,7 @@ class FlowLabel(Label):
     """Plain, wrapped text whose height follows its actual scaled texture."""
     def __init__(self, **kwargs):
         kwargs.setdefault('font_size', '13sp')
-        kwargs.setdefault('color', C_TEXT)
+        kwargs.setdefault('color', list(_theme.C_TEXT))
         super().__init__(size_hint_y=None, halign='left', valign='middle',
                          markup=False, **kwargs)
         self.bind(width=self._wrap, texture_size=self._fit)
@@ -642,7 +648,7 @@ class Disclosure(CardBox):
     expanded = BooleanProperty(False)
 
     def __init__(self, title, content, **kwargs):
-        kwargs.setdefault('bg_color', C_CARD)
+        kwargs.setdefault('bg_color', list(_theme.C_CARD))
         kwargs.setdefault('radius_val', dp(18))
         kwargs.setdefault('height', dp(20) + sp(32))
         super().__init__(orientation='vertical', size_hint_y=None,
@@ -655,13 +661,18 @@ class Disclosure(CardBox):
                                    halign='left', valign='middle', radius_val=dp(12))
         self.toggle.bind(size=lambda w, s: setattr(w, 'text_size', (max(1, s[0] - dp(28)), s[1])))
         with self.toggle.canvas.after:
-            Color(*C_MUTED)
+            self._chevron_c = Color(*_theme.C_MUTED)
             self._chevron = Line(width=dp(1.4))
         self.toggle.bind(pos=self._layout_chevron, size=self._layout_chevron)
         self.toggle.bind(on_release=lambda *_: setattr(self, 'expanded', not self.expanded))
         self.add_widget(self.toggle)
         self.bind(minimum_height=self.setter('height'), expanded=self._sync_content)
         self._sync_content()
+
+    def apply_theme(self, pal):
+        self._chevron_c.rgba = pal['text_sec']
+        self.toggle.btn_color = list(self.bg_color)
+        self.toggle._redraw()
 
     def _layout_chevron(self, *args):
         x = self.toggle.x + self.toggle.width - dp(12)
@@ -886,11 +897,15 @@ class SmoothProgressBar(Widget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas:
-            Color(*C_SURFACE_CONTAINER)
+            self._track_c = Color(*_theme.C_SURFACE_CONTAINER)
             self._track = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(4)])
-            self._fill_c = Color(*C_PRIMARY)
+            self._fill_c = Color(*_theme.C_PRIMARY)
             self._fill = RoundedRectangle(pos=self.pos, size=(0, self.height), radius=[dp(4)])
         self.bind(pos=self._redraw, size=self._redraw, val=self._redraw, max_val=self._redraw)
+
+    def apply_theme(self, pal):
+        self._track_c.rgba = pal['elevated']
+        self._fill_c.rgba = pal['accent']
 
     def _redraw(self, *args):
         r = max(1.0, float(self.height) / 2.0)
@@ -910,10 +925,11 @@ class StatusBadge(Label):
     badge_color = ListProperty(C_SECONDARY)
 
     def __init__(self, **kwargs):
+        kwargs.setdefault('badge_color', list(_theme.C_SECONDARY))
         super().__init__(**kwargs)
         self.bold = True
         self.font_size = '10.5sp'
-        self.color = C_TEXT
+        self.color = _theme.C_TEXT
         self.halign = "center"
         self.valign = "middle"
         self.bind(size=lambda inst, val: setattr(inst, "text_size", val))
@@ -945,24 +961,30 @@ class TOCRecycleRow(RecycleDataViewBehavior, CardBox):
 
     def __init__(self, **kwargs):
         kwargs.setdefault('height', dp(22) + sp(48))
-        super().__init__(orientation='horizontal', padding=[dp(12), dp(8), dp(6), dp(8)],
-                         spacing=dp(10), size_hint_y=None, radius_val=dp(14), **kwargs)
+        kwargs.setdefault('bg_color', list(_theme.C_BG))
+        kwargs.setdefault('border_color', C_TRANSPARENT)
+        super().__init__(orientation='horizontal', padding=[dp(6), dp(8), dp(2), dp(8)],
+                         spacing=dp(10), size_hint_y=None, radius_val=0, **kwargs)
+        with self.canvas.after:
+            self._div_c = Color(*_theme.C_DIVIDER)
+            self._div_rect = Rectangle(pos=self.pos, size=(self.width, dp(1)))
+        self.bind(pos=self._sync_div, size=self._sync_div)
         self._key_pill = CardBox(
             orientation='vertical',
-            bg_color=C_SURFACE_CONTAINER,
+            bg_color=list(_theme.C_SURFACE_CONTAINER),
             border_color=C_TRANSPARENT,
-            radius_val=dp(8),
+            radius_val=dp(10),
             size_hint=(None, None),
             size=(dp(56), dp(34)),
             pos_hint={'center_y': 0.5},
         )
         self.identity_lbl = Label(
-            font_size='12sp', bold=True, color=C_MUTED,
+            font_size='12sp', bold=True, color=_theme.C_MUTED,
             halign='center', valign='middle', shorten=True, shorten_from='right',
             max_lines=1, markup=False,
         )
         self.identity_kind = Label(
-            font_size='10sp', color=C_MUTED, size_hint_y=None, height=0, opacity=0, markup=False,
+            font_size='10sp', color=_theme.C_MUTED, size_hint_y=None, height=0, opacity=0, markup=False,
         )
         self.identity_lbl.bind(size=lambda w, v: setattr(w, 'text_size', v))
         self._key_pill.add_widget(self.identity_lbl)
@@ -970,12 +992,12 @@ class TOCRecycleRow(RecycleDataViewBehavior, CardBox):
 
         body = BoxLayout(orientation='vertical', spacing=dp(2))
         self.title_lbl = Label(
-            font_size='13.5sp', bold=True, color=C_TEXT,
+            font_size='13.5sp', bold=True, color=_theme.C_TEXT,
             halign='left', valign='middle', markup=False,
             shorten=True, shorten_from='right', max_lines=1,
         )
         self.sub_lbl = Label(
-            font_size='11sp', color=C_MUTED, size_hint_y=None, height=sp(18),
+            font_size='11sp', color=_theme.C_MUTED, size_hint_y=None, height=sp(18),
             halign='left', valign='middle', markup=False,
             shorten=True, shorten_from='right', max_lines=1,
         )
@@ -992,11 +1014,23 @@ class TOCRecycleRow(RecycleDataViewBehavior, CardBox):
         self.add_widget(self.badge_lbl)
 
         self.act_btn = ModernButton(
-            text='⋮', font_size='20sp', btn_color=C_CARD,
+            text='⋮', font_size='20sp', btn_color=list(_theme.C_BG),
             size_hint_x=None, width=dp(48), radius_val=dp(16), visual_inset=dp(6),
         )
         self.act_btn.bind(on_release=self._on_menu_pressed)
         self.add_widget(self.act_btn)
+
+    def _sync_div(self, *args):
+        self._div_rect.pos = (self.x + dp(6), self.y)
+        self._div_rect.size = (max(0.0, float(self.width) - dp(12)), dp(1))
+
+    def apply_theme(self, pal):
+        self.bg_color = list(pal['bg'])
+        self._div_c.rgba = pal['divider']
+        self.title_lbl.color = list(pal['text'])
+        self.sub_lbl.color = list(pal['text_sec'])
+        self.act_btn.btn_color = list(pal['bg'])
+        self.act_btn._redraw()
         self.bind(width=self._fit_status)
         self._fit_status()
 
@@ -1085,26 +1119,32 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
 
     def __init__(self, **kwargs):
         kwargs.setdefault('height', dp(48) + sp(76))
-        kwargs.setdefault('radius_val', dp(18))
+        kwargs.setdefault('bg_color', list(_theme.C_BG))
+        kwargs.setdefault('border_color', C_TRANSPARENT)
+        kwargs.setdefault('radius_val', 0)
         super().__init__(orientation='vertical', size_hint_y=None,
-                         padding=[dp(14), dp(8), dp(8), dp(8)],
+                         padding=[dp(8), dp(8), dp(4), dp(10)],
                          spacing=dp(4), **kwargs)
+        with self.canvas.after:
+            self._div_c = Color(*_theme.C_DIVIDER)
+            self._div_rect = Rectangle(pos=self.pos, size=(self.width, dp(1)))
+        self.bind(pos=self._sync_div, size=self._sync_div)
 
         top_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=sp(22), spacing=dp(6))
         self._src_badge = StatusBadge(
             text='WCT', size_hint=(None, None), size=(dp(56), sp(20)),
-            pos_hint={'center_y': 0.5}, badge_color=C_SECONDARY_CONTAINER,
+            pos_hint={'center_y': 0.5}, badge_color=list(_theme.C_SECONDARY_CONTAINER),
         )
         self._src_badge.font_size = '10sp'
         self.identity_lbl = Label(
-            font_size='11sp', color=C_MUTED, size_hint_y=None,
+            font_size='11sp', color=_theme.C_MUTED, size_hint_y=None,
             height=sp(22), halign='left', valign='middle', markup=False,
             shorten=True, shorten_from='right', max_lines=1,
         )
         self.identity_lbl.bind(size=lambda widget, value: setattr(widget, 'text_size', value))
         self._read_pill = StatusBadge(
             text='OKUNDU', size_hint=(None, None), size=(dp(68), sp(20)),
-            pos_hint={'center_y': 0.5}, badge_color=C_PRIMARY_CONTAINER,
+            pos_hint={'center_y': 0.5}, badge_color=list(_theme.C_PRIMARY_CONTAINER),
         )
         self._read_pill.font_size = '9.5sp'
         top_row.add_widget(self._src_badge)
@@ -1115,7 +1155,7 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
         mid_row = BoxLayout(orientation='horizontal', spacing=dp(6))
         body = BoxLayout(orientation='vertical', spacing=dp(2))
         self.head_lbl = Label(
-            font_size='13.5sp', color=C_TEXT, bold=True, size_hint_y=None,
+            font_size='14sp', color=_theme.C_TEXT, bold=True, size_hint_y=None,
             height=sp(38), halign='left', valign='middle', markup=False,
             shorten=True, shorten_from='right', max_lines=2,
         )
@@ -1131,17 +1171,17 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
 
         self.actions = buttons = BoxLayout(spacing=dp(4), size_hint_x=None, width=dp(100))
         self.btn_read = ModernButton(
-            text='Oku', font_size='12sp', btn_color=C_PRIMARY_CONTAINER,
+            text='Oku', font_size='12sp', btn_color=list(_theme.C_PRIMARY_CONTAINER),
             size_hint=(None, None), size=(dp(48), dp(48)),
-            pos_hint={'center_y': .5}, radius_val=dp(14), visual_inset=dp(6),
+            pos_hint={'center_y': .5}, radius_val=dp(18), visual_inset=dp(6),
         )
         self.btn_action = ModernButton(
-            text='Seç', font_size='12sp', btn_color=C_SURFACE_CONTAINER,
+            text='Seç', font_size='12sp', btn_color=list(_theme.C_SURFACE_CONTAINER),
             size_hint=(None, None), size=(dp(48), dp(48)),
-            pos_hint={'center_y': .5}, radius_val=dp(14), visual_inset=dp(6),
+            pos_hint={'center_y': .5}, radius_val=dp(18), visual_inset=dp(6),
         )
         self.btn_menu = ModernButton(
-            text='⋮', font_size='20sp', btn_color=C_CARD,
+            text='⋮', font_size='20sp', btn_color=list(_theme.C_BG),
             size_hint=(None, None), size=(dp(48), dp(48)),
             pos_hint={'center_y': .5}, radius_val=dp(16), visual_inset=dp(6),
         )
@@ -1153,7 +1193,7 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
         mid_row.add_widget(buttons)
         self.add_widget(mid_row)
 
-        self._prog_bar = SmoothProgressBar(size_hint_y=None, height=dp(4))
+        self._prog_bar = SmoothProgressBar(size_hint_y=None, height=dp(3))
         self.add_widget(self._prog_bar)
 
         self.bind(
@@ -1163,6 +1203,22 @@ class LibraryRecycleRow(RecycleDataViewBehavior, CardBox):
             is_read=self._sync_text, progress_percent=self._sync_text,
             source_type=self._sync_text, source_label=self._sync_text,
         )
+
+    def _sync_div(self, *args):
+        self._div_rect.pos = (self.x + dp(8), self.y)
+        self._div_rect.size = (max(0.0, float(self.width) - dp(16)), dp(1))
+
+    def apply_theme(self, pal):
+        self.bg_color = list(pal['bg'])
+        self._div_c.rgba = pal['divider']
+        self.identity_lbl.color = list(pal['text_sec'])
+        self.head_lbl.color = list(pal['text'])
+        self.btn_read.btn_color = list(pal['accent_soft'])
+        self.btn_action.btn_color = list(pal['elevated'])
+        self.btn_menu.btn_color = list(pal['bg'])
+        self._prog_bar.apply_theme(pal)
+        for b in (self.btn_read, self.btn_action, self.btn_menu):
+            b._redraw()
         self._sync_text()
 
     def _sync_text(self, *args):
@@ -1269,7 +1325,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
             **kwargs,
         )
         with self.canvas.before:
-            Color(*C_CARD)
+            self._bg_c = Color(*_theme.C_CARD)
             self._bg_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(14)])
             self._bd_c = Color(*self.border_col)
             self._bd_line = Line(
@@ -1282,7 +1338,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
             text="",
             font_size="13sp",
             bold=True,
-            color=C_TEXT,
+            color=_theme.C_TEXT,
             halign="left",
             valign="middle",
             shorten=True,
@@ -1293,7 +1349,7 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
         self.meta_lbl = Label(
             text="",
             font_size="10.5sp",
-            color=C_MUTED,
+            color=_theme.C_MUTED,
             size_hint_y=None,
             height=sp(16),
             halign="left",
@@ -1342,6 +1398,16 @@ class GlossaryRecycleRow(RecycleDataViewBehavior, BoxLayout):
         self.btn_del.bind(on_release=self._on_del)
         self.add_widget(self.btn_del)
         self.bind(pos=self._update_canvas, size=self._update_canvas)
+
+    def apply_theme(self, pal):
+        self._bg_c.rgba = pal["surface"]
+        self.lbl.color = list(pal["text"])
+        self.meta_lbl.color = list(pal["accent"] if self.is_custom else pal["text_sec"])
+        self.cat_badge.badge_color = list(pal["elevated"])
+        self.btn_edit.btn_color = list(pal["elevated"])
+        self.btn_edit._redraw()
+        self.btn_del.btn_color = list(pal["warn_bg"] if self.confirming_delete else pal["danger_bg"])
+        self.btn_del._redraw()
 
     def _update_canvas(self, *args):
         w = max(2.0, float(self.width))
@@ -1652,16 +1718,45 @@ def _remap_color(current, prev_pal, new_pal):
     return None
 
 
+def _walk_theme_widgets(root):
+    """Yield every widget including non-current ScreenManager screens, closed Disclosure bodies, and detached widgets."""
+    stack = [root]
+    seen = set()
+    while stack:
+        w = stack.pop()
+        if w is None or id(w) in seen:
+            continue
+        seen.add(id(w))
+        yield w
+        for child in getattr(w, 'children', ()):
+            stack.append(child)
+        if isinstance(w, ScreenManager):
+            for scr in getattr(w, 'screens', ()):
+                stack.append(scr)
+        if isinstance(w, Disclosure):
+            body = getattr(w, '_content', None)
+            if body is not None:
+                stack.append(body)
+        for extra in getattr(w, '_detached_widgets', ()):
+            if extra is not None:
+                stack.append(extra)
+
+
 def apply_theme_to_tree(root, new_pal, prev_pal=None):
-    """Propagate a live character theme change across a Kivy widget tree."""
+    """Propagate a live character theme change across the entire Kivy widget tree."""
     if root is None:
         return
     prev = prev_pal or _theme.THEMES[_theme.DEFAULT_THEME_ID]
-    for widget in root.walk(restrict=True):
+    rvs = []
+    for widget in _walk_theme_widgets(root):
+        if isinstance(widget, RecycleView):
+            rvs.append(widget)
         if widget is not root and hasattr(widget, 'apply_theme') and callable(widget.apply_theme):
             widget.apply_theme(new_pal)
-            if isinstance(widget, (NavigationBar, HeaderBanner, DividerLine)):
+            if isinstance(widget, (NavigationBar, DividerLine, CrystalMark, SmoothProgressBar)):
                 continue
+        if isinstance(widget, HeaderBanner):
+            continue
         if isinstance(widget, CardBox):
             mapped_bg = _remap_color(widget.bg_color, prev, new_pal)
             if mapped_bg is not None:
@@ -1669,6 +1764,14 @@ def apply_theme_to_tree(root, new_pal, prev_pal=None):
             mapped_bd = _remap_color(widget.border_color, prev, new_pal)
             if mapped_bd is not None:
                 widget.border_color = mapped_bd
+            if isinstance(widget, Disclosure):
+                widget.toggle.btn_color = list(widget.bg_color)
+                widget.toggle._redraw()
+        elif isinstance(widget, StatusBadge):
+            mapped_bg = _remap_color(widget.badge_color, prev, new_pal)
+            if mapped_bg is not None:
+                widget.badge_color = mapped_bg
+            widget._redraw()
         elif isinstance(widget, ModernButton):
             mapped_btn = _remap_color(widget.btn_color, prev, new_pal)
             if mapped_btn is not None:
@@ -1685,8 +1788,25 @@ def apply_theme_to_tree(root, new_pal, prev_pal=None):
             widget.ti.foreground_color = new_pal['text']
             widget.ti.hint_text_color = new_pal['text_muted']
             widget.ti.cursor_color = new_pal['accent']
-        elif isinstance(widget, Label) and not isinstance(widget, (ModernButton, TextInput)):
+            if hasattr(widget, '_clear_btn') and widget._clear_btn is not None:
+                widget._clear_btn.color = new_pal['text_muted']
+        elif isinstance(widget, Label) and not isinstance(widget, (ModernButton, TextInput, StatusBadge)):
             if not isinstance(widget.parent, NavigationButton):
                 mapped_fg = _remap_color(widget.color, prev, new_pal)
                 if mapped_fg is not None:
                     widget.color = mapped_fg
+    for rv in rvs:
+        if rv.data:
+            for item in rv.data:
+                if not isinstance(item, dict):
+                    continue
+                for ck in ('status_color', 'badge_color', 'action_color', 'border_col', 'text_color', 'muted_color', 'accent_color'):
+                    if ck in item:
+                        mapped = _remap_color(item[ck], prev, new_pal)
+                        if mapped is not None:
+                            item[ck] = tuple(mapped)
+            try:
+                rv.refresh_from_data()
+                rv.refresh_views()
+            except Exception:
+                pass

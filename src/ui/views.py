@@ -8,7 +8,7 @@ from ..update_checker import CHECK_INTERVAL_OPTIONS, get_interval_label
 from . import theme as _theme
 from .widgets import (
     BoxLayout, Image, Label, GridLayout, ScrollView, ModalView, Screen, ScreenManager, NoTransition, Window,
-    RecycleView, RecycleBoxLayout, dp, sp, CardBox, ModernButton, SelectorButton, ModernInput,
+    RecycleView, RecycleBoxLayout, dp, sp, CardBox, DividerLine, ModernButton, SelectorButton, ModernInput,
     SmoothProgressBar, StatusBadge, FlowLabel, Disclosure, cancel_widget_animations, style_scrollview,
     C_BG, C_BG_DEEP, C_DANGER, C_MUTED, C_PRIMARY, C_PRIMARY_CONTAINER, C_ON_PRIMARY_CONTAINER,
     C_SECONDARY, C_SECONDARY_CONTAINER, C_ON_SECONDARY_CONTAINER, C_SURFACE_CONTAINER, C_SURFACE_HIGH,
@@ -48,37 +48,38 @@ class ControllerScreen(Screen):
 
 class TranslationView(ControllerScreen):
     def build_content(self):
-        root = BoxLayout(orientation="vertical", spacing=dp(12), size_hint_y=None,
-                         padding=[0, dp(4), 0, dp(16)])
+        root = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None,
+                         padding=[dp(4), dp(6), dp(4), dp(14)])
         root.bind(minimum_height=root.setter('height'))
 
-        def stack(card=True, radius=20):
+        def stack(card=False, radius=20):
             cls = CardBox if card else BoxLayout
-            kwargs = {'bg_color': C_CARD, 'radius_val': dp(radius)} if card else {}
-            box = cls(orientation='vertical', padding=[dp(16), dp(14)] if card else 0,
+            kwargs = {'bg_color': _theme.C_CARD, 'radius_val': dp(radius)} if card else {}
+            box = cls(orientation='vertical', padding=[dp(14), dp(12)] if card else [dp(2), dp(6)],
                       spacing=dp(8), size_hint_y=None, **kwargs)
             box.bind(minimum_height=box.setter('height'))
             return box
 
-        def action(text, callback, color=C_SURFACE_CONTAINER, **extra):
-            button = ModernButton(text=text, font_size='13sp', btn_color=color,
+        def action(text, callback, color=None, **extra):
+            btn_col = _theme.C_SURFACE_CONTAINER if color is None else color
+            button = ModernButton(text=text, font_size='13sp', btn_color=btn_col,
                                   size_hint_y=None, height=dp(48), **extra)
             button.bind(on_press=callback)
             return button
 
-        # 1. "Kaldığın Yer" Hero Card
-        self.resume_card = stack()
-        self.resume_card.spacing = dp(8)
+        # 1. "Kaldığın Yer" Frameless Hero (v3 Modern Minimal)
+        self.resume_card = stack(card=False)
+        self.resume_card.spacing = dp(6)
         resume_top = BoxLayout(orientation='horizontal', size_hint_y=None, height=sp(24), spacing=dp(8))
         self.resume_source_badge = StatusBadge(
             text='WCT · İngilizce',
             size_hint=(None, None),
             size=(dp(120), sp(24)),
-            badge_color=C_SECONDARY_CONTAINER,
+            badge_color=_theme.C_SECONDARY_CONTAINER,
         )
         self.resume_source_badge.font_size = '10.5sp'
         resume_kicker = Label(
-            text='Kaldığın Yer', font_size='11.5sp', color=C_MUTED,
+            text='SIRADAKİ', font_size='11sp', bold=True, color=_theme.C_MUTED,
             halign='right', valign='middle', markup=False,
         )
         resume_kicker.bind(size=lambda w, v: setattr(w, 'text_size', v))
@@ -86,22 +87,37 @@ class TranslationView(ControllerScreen):
         resume_top.add_widget(resume_kicker)
         self.resume_card.add_widget(resume_top)
 
-        self.resume_title_lbl = FlowLabel(text='Arc 7 · Bölüm 1', font_size='18sp', bold=True, color=C_TEXT)
-        self.resume_card.add_widget(self.resume_title_lbl)
-        self.resume_info_lbl = FlowLabel(text='Kayıtlı ilerleme yok', font_size='12.5sp', color=C_MUTED)
-        self.resume_card.add_widget(self.resume_info_lbl)
+        hero_row = BoxLayout(orientation='horizontal', size_hint_y=None, spacing=dp(10))
+        hero_text = BoxLayout(orientation='vertical', size_hint_y=None, spacing=dp(3))
+        hero_text.bind(minimum_height=hero_text.setter('height'))
+        self.resume_title_lbl = FlowLabel(text='Arc 7 · Bölüm 1', font_size='21sp', bold=True, color=_theme.C_TEXT)
+        self.resume_info_lbl = FlowLabel(text='Kayıtlı ilerleme yok', font_size='12sp', color=_theme.C_MUTED)
+        hero_text.add_widget(self.resume_title_lbl)
+        hero_text.add_widget(self.resume_info_lbl)
         self.btn_load_next = action(
-            'Sonrakini Seç (1)',
+            'Seç',
             self.controller._on_apply_smart_next_chapter,
-            C_PRIMARY_CONTAINER,
-            visual_inset=dp(2),
-            radius_val=dp(22),
+            _theme.C_PRIMARY_CONTAINER,
+            size_hint_x=None,
+            width=dp(118),
+            visual_inset=dp(5),
+            radius_val=dp(20),
         )
-        self.resume_card.add_widget(self.btn_load_next)
+        self.btn_load_next.pos_hint = {'center_y': 0.5}
+        self.btn_load_next.font_size = '12sp'
+        self.btn_load_next.shorten = True
+        self.btn_load_next.shorten_from = 'right'
+        self.btn_load_next.bind(size=lambda w, s: setattr(w, 'text_size', (max(1, s[0] - dp(12)), s[1])))
+        hero_text.bind(height=lambda w, h: setattr(hero_row, 'height', max(dp(54), h)))
+        hero_row.height = max(dp(54), hero_text.height)
+        hero_row.add_widget(hero_text)
+        hero_row.add_widget(self.btn_load_next)
+        self.resume_card.add_widget(hero_row)
         root.add_widget(self.resume_card)
+        root.add_widget(DividerLine())
 
-        # 2. Çeviri Kurulum Kartı
-        config_card = stack()
+        # 2. Çeviri Kurulum Bölümü (çerçevesiz)
+        config_card = stack(card=False)
         config_card.spacing = dp(10)
         src_btn_h = dp(48)
         src_row = CardBox(
@@ -181,17 +197,18 @@ class TranslationView(ControllerScreen):
         self.range_input.ti.bind(text=lambda *_: self.controller._update_start_button_summary())
         config_card.add_widget(self.range_input)
         root.add_widget(config_card)
+        root.add_widget(DividerLine())
 
         self.start_btn = action(
-            'Çeviriyi Başlat', self.controller.start_translation, C_PRIMARY,
+            'Çeviriyi Başlat', self.controller.start_translation, _theme.C_PRIMARY,
             radius_val=dp(20), visual_inset=dp(4),
         )
         self.start_btn.font_size = '14sp'
         self.start_btn.height = dp(48)
 
-        # 3. Canlı İlerleme Kartı
-        self.progress_card = progress_card = stack()
-        progress_card.padding = [dp(16), dp(14)]
+        # 3. Canlı İlerleme Bölümü (çerçevesiz)
+        self.progress_card = progress_card = stack(card=False)
+        progress_card.padding = [dp(2), dp(6)]
         progress_card.spacing = dp(8)
 
         prog_top = BoxLayout(orientation='horizontal', size_hint_y=None, height=max(dp(26), sp(24)), spacing=dp(8))
@@ -288,8 +305,9 @@ def _stack(*, card=False):
     return box
 
 
-def _button(text, callback, color=C_SECONDARY, *, button_class=ModernButton, **kwargs):
-    button = button_class(text=text, font_size='13sp', btn_color=color,halign='center',valign='middle',
+def _button(text, callback, color=None, *, button_class=ModernButton, **kwargs):
+    btn_col = _theme.C_SECONDARY if color is None else color
+    button = button_class(text=text, font_size='13sp', btn_color=btn_col,halign='center',valign='middle',
                           size_hint_y=None, height=dp(16)+sp(32), **kwargs)
     padding = dp(30) if isinstance(button, SelectorButton) else dp(12)
     button.bind(size=lambda widget, size: setattr(widget, 'text_size', (max(1,size[0]-padding), size[1])))

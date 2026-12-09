@@ -157,11 +157,47 @@ def _sync_module_tokens(pal):
     foreground_for.cache_clear()
 
 
+import sys
+
+_TOKEN_EXPORTS = (
+    'C_BG', 'C_BG_DEEP', 'C_SURFACE_LOW', 'C_CARD', 'C_SURFACE_CONTAINER', 'C_SURFACE_HIGH',
+    'C_CARD_BORDER', 'C_HAIRLINE', 'C_DIVIDER', 'C_INPUT_BG', 'C_PRIMARY', 'C_PRIMARY_CONTAINER',
+    'C_ON_PRIMARY_CONTAINER', 'C_SECONDARY_CONTAINER', 'C_ON_SECONDARY_CONTAINER',
+    'C_ACCENT', 'C_NAV_PILL', 'C_NAV_BG', 'C_SECONDARY', 'C_SUCCESS', 'C_WARNING', 'C_DANGER',
+    'C_SUCCESS_TEXT', 'C_WARNING_TEXT', 'C_DANGER_TEXT', 'C_TEXT', 'C_MUTED', 'C_DARK_TEXT',
+    'C_ON_PRIMARY', 'C_DISABLED',
+)
+
+_SYNC_MODULE_NAMES = (
+    'src.ui.widgets',
+    'src.ui.views',
+    'src.ui.library',
+    'src.ui.reader_modal',
+    'main',
+    '__main__',
+)
+
+
+def _sync_imported_modules():
+    g = globals()
+    for mod_name in _SYNC_MODULE_NAMES:
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        mod_dict = getattr(mod, '__dict__', None)
+        if not isinstance(mod_dict, dict):
+            continue
+        for token in _TOKEN_EXPORTS:
+            if token in mod_dict and token in g:
+                mod_dict[token] = g[token]
+
+
 def set_active_theme(theme_id):
     global _ACTIVE_THEME_ID
     pal = get_theme(theme_id)
     _ACTIVE_THEME_ID = pal['id']
     _sync_module_tokens(pal)
+    _sync_imported_modules()
     return pal
 
 
