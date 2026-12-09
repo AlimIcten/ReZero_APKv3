@@ -4,6 +4,8 @@ import time
 from kivy.clock import Clock
 from kivy.uix.recyclegridlayout import RecycleGridLayout
 from kivy.uix.stencilview import StencilView
+from ..update_checker import CHECK_INTERVAL_OPTIONS, get_interval_label
+from . import theme as _theme
 from .widgets import (
     BoxLayout, Image, Label, GridLayout, ScrollView, ModalView, Screen, ScreenManager, NoTransition, Window,
     RecycleView, RecycleBoxLayout, dp, sp, CardBox, ModernButton, SelectorButton, ModernInput,
@@ -1195,6 +1197,107 @@ class SettingsView(ControllerScreen):
         self._popup = popup
         popup.open(animation=False)
 
+    def _open_choice_sheet(self, title: str, options, current_value, on_select):
+        self.dismiss_actions()
+        pal = _theme.get_active_theme()
+        popup = ModalView(size_hint=(.92, None), auto_dismiss=True, background='', background_color=(0, 0, 0, .62))
+        card = CardBox(
+            orientation='vertical', bg_color=pal['surface'], border_color=pal['border'],
+            padding=dp(16), spacing=dp(8), radius_val=dp(24),
+        )
+        handle = CardBox(
+            bg_color=pal['border'], border_color=C_TRANSPARENT, radius_val=dp(2),
+            size_hint=(None, None), size=(dp(36), dp(4)), pos_hint={'center_x': .5},
+        )
+        title_label = FlowLabel(text=title, font_size='15sp', bold=True, color=pal['text'])
+        card.add_widget(handle)
+        card.add_widget(title_label)
+        scroll = style_scrollview(ScrollView(do_scroll_x=False))
+        content = _stack()
+        content.spacing = dp(6)
+        for value, label in options:
+            active = (value == current_value)
+            btn = ModernButton(
+                text=f'✓ {label}' if active else label,
+                font_size='13sp',
+                btn_color=pal['accent_soft'] if active else pal['elevated'],
+                border_color=pal['accent'] if active else C_TRANSPARENT,
+                size_hint_y=None, height=dp(48), radius_val=dp(16), visual_inset=dp(3),
+                halign='left', valign='middle', shorten=True, shorten_from='right',
+            )
+            btn.padding = (dp(14), 0, dp(14), 0)
+            btn.bind(size=lambda w, s: setattr(w, 'text_size', (max(1, s[0] - dp(28)), s[1])))
+
+            def _pick(_inst, chosen=value):
+                self.dismiss_actions()
+                on_select(chosen)
+
+            btn.bind(on_release=_pick)
+            content.add_widget(btn)
+        scroll.add_widget(content)
+        card.add_widget(scroll)
+        close = _button('Kapat', self.dismiss_actions, pal['elevated'], radius_val=dp(20), visual_inset=dp(4))
+        card.add_widget(close)
+        popup.add_widget(card)
+        _fit_popup(popup, content, handle, title_label, close)
+
+        def closed(*args):
+            if self._popup is popup:
+                self._popup = None
+            cancel_widget_animations(scroll)
+
+        popup.bind(on_dismiss=closed)
+        self._popup = popup
+        popup.open(animation=False)
+
+    def show_theme_picker(self, *args):
+        options = [
+            (tid, f"{_theme.THEMES[tid]['name']} · {_theme.THEMES[tid]['subtitle']} ({_theme.THEMES[tid]['mode']})")
+            for tid in _theme.THEME_ORDER
+        ]
+        current = getattr(self.controller, '_active_theme_id', _theme.DEFAULT_THEME_ID)
+        self._open_choice_sheet(
+            'Karakter Teması',
+            options,
+            current,
+            lambda tid: self.controller.apply_character_theme(tid, persist=True),
+        )
+
+    def show_reader_theme_picker(self, *args):
+        options = [('same', 'Uygulama temasıyla aynı')] + [
+            (tid, f"{_theme.THEMES[tid]['name']} · {_theme.THEMES[tid]['subtitle']} ({_theme.THEMES[tid]['mode']})")
+            for tid in _theme.THEME_ORDER
+        ]
+        current = getattr(self.controller, '_reader_theme_pref', _theme.DEFAULT_READER_THEME_PREF)
+        self._open_choice_sheet(
+            'Okuyucu Teması',
+            options,
+            current,
+            lambda pref: self.controller.apply_reader_theme_pref(pref, persist=True),
+        )
+
+    def show_interval_picker(self, *args):
+        options = [(int(hours), str(label)) for hours, label in CHECK_INTERVAL_OPTIONS]
+        current = int(getattr(self.controller, 'check_interval_hours', 0))
+        self._open_choice_sheet(
+            'Yeni Bölüm Kontrol Aralığı',
+            options,
+            current,
+            lambda hours: self.controller.set_update_check_interval(hours),
+        )
+
+    def sync_theme_summary(self, app_theme_id: str, reader_theme_pref: str):
+        app_pal = _theme.get_theme(app_theme_id)
+        if getattr(self, 'btn_theme_select', None) is not None:
+            self.btn_theme_select.text = f"Tema: {app_pal['name']} ({app_pal['mode']})"
+        if getattr(self, 'btn_reader_theme_select', None) is not None:
+            pref = str(reader_theme_pref or 'same').strip().lower()
+            if pref == 'same' or pref not in _theme.THEMES:
+                self.btn_reader_theme_select.text = 'Okuyucu: Uygulama ile aynı'
+            else:
+                rpal = _theme.THEMES[pref]
+                self.btn_reader_theme_select.text = f"Okuyucu: {rpal['name']} ({rpal['mode']})"
+
     def build_content(self):
         self._popup = None
         self._models_built = False
@@ -1209,6 +1312,29 @@ class SettingsView(ControllerScreen):
             )
             box.bind(minimum_height=box.setter('height'))
             return box
+
+        # Section 0: Görünüm ve Karakter Teması
+        appearance = section_card()
+        appearance.add_widget(FlowLabel(text='Görünüm ve Karakter Teması', font_size='15sp', bold=True))
+        appearance.add_widget(FlowLabel(
+            text='Re:Zero karakter paletleri (koyu & sepya) tüm ekranlara anında uygulanır.',
+            font_size='12sp', color=C_MUTED,
+        ))
+        self.btn_theme_select = _button(
+            'Tema: Emilia (Koyu)', self.show_theme_picker,
+            C_SURFACE_CONTAINER, button_class=SelectorButton, radius_val=dp(18), visual_inset=dp(4),
+        )
+        self.btn_reader_theme_select = _button(
+            'Okuyucu: Uygulama ile aynı', self.show_reader_theme_picker,
+            C_SURFACE_CONTAINER, button_class=SelectorButton, radius_val=dp(18), visual_inset=dp(4),
+        )
+        appearance.add_widget(self.btn_theme_select)
+        appearance.add_widget(self.btn_reader_theme_select)
+        root.add_widget(appearance)
+        self.sync_theme_summary(
+            getattr(self.controller, '_active_theme_id', _theme.DEFAULT_THEME_ID),
+            getattr(self.controller, '_reader_theme_pref', _theme.DEFAULT_READER_THEME_PREF),
+        )
 
         # Section 1: Bağlantı ve API Anahtarları
         api = section_card()
@@ -1290,8 +1416,8 @@ class SettingsView(ControllerScreen):
         follow.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
         follow.add_widget(FlowLabel(text='Yeni bölüm takibi', font_size='13sp', bold=True))
         self.btn_interval_cycle = _button(
-            'Kapalı', self.controller._cycle_update_check_interval,
-            C_SURFACE_CONTAINER, button_class=SelectorButton, radius_val=dp(20),
+            'Kapalı', self.show_interval_picker,
+            C_SURFACE_CONTAINER, button_class=SelectorButton, radius_val=dp(20), visual_inset=dp(4),
         )
         self.btn_check_now = _button('Şimdi Kontrol', self.controller._on_check_new_chapters_now, C_PRIMARY_CONTAINER, radius_val=dp(20))
         follow.add_widget(_row(self.btn_interval_cycle, self.btn_check_now))

@@ -374,3 +374,62 @@ class RemainingScreenTests(unittest.TestCase):
             Animation(scroll_y=.2,duration=30).start(scroll)
             app=main.EMTTranslatorApp(services=layout.services);app.root=layout;app.on_stop()
             self.assertFalse(any(scroll.uid in animation._widgets for animation in Animation._instances))
+
+    def test_settings_interval_selector_opens_real_picker_modal_and_saves(self):
+        from src.ui.widgets import ModernButton, SelectorButton
+        from tools.benchmark_ui import synthetic_layout
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
+            layout.switch_tab('settings')
+            self.settle()
+            btn = layout.settings_screen.btn_interval_cycle
+            self.assertIsInstance(btn, SelectorButton)
+            btn.dispatch('on_press')
+            self.settle()
+            popup = layout.settings_screen._popup
+            self.assertIsNotNone(popup, 'SelectorButton with downward chevron must open a real selection modal')
+            choice_btns = [w for w in popup.walk() if isinstance(w, ModernButton) and '12 Saatte 1' in w.text]
+            self.assertTrue(choice_btns)
+            choice_btns[0].dispatch('on_release')
+            self.settle()
+            self.assertIsNone(layout.settings_screen._popup)
+            self.assertEqual(layout.check_interval_hours, 12)
+            self.assertEqual(layout.services.load_user_settings().get('update_check_interval_hours'), 12)
+
+    def test_settings_theme_and_reader_theme_pickers_update_live_and_persist(self):
+        from src.ui import theme
+        from src.ui.widgets import ModernButton, SelectorButton
+        from tools.benchmark_ui import synthetic_layout
+        self.addCleanup(lambda: theme.set_active_theme(theme.DEFAULT_THEME_ID))
+        with tempfile.TemporaryDirectory() as directory, synthetic_layout(Path(directory)) as layout:
+            layout.switch_tab('settings')
+            self.settle()
+            btn_theme = layout.settings_screen.btn_theme_select
+            btn_reader = layout.settings_screen.btn_reader_theme_select
+            self.assertIsInstance(btn_theme, SelectorButton)
+            self.assertIsInstance(btn_reader, SelectorButton)
+
+            # Pick Rem theme via modal
+            btn_theme.dispatch('on_press')
+            self.settle()
+            popup = layout.settings_screen._popup
+            self.assertIsNotNone(popup)
+            rem_btns = [w for w in popup.walk() if isinstance(w, ModernButton) and 'Rem' in w.text]
+            self.assertTrue(rem_btns)
+            rem_btns[0].dispatch('on_release')
+            self.settle()
+            self.assertEqual(theme.get_active_theme()['id'], 'rem')
+
+            # Pick Beatrice Sepia for reader independently
+            btn_reader.dispatch('on_press')
+            self.settle()
+            popup = layout.settings_screen._popup
+            self.assertIsNotNone(popup)
+            bea_btns = [w for w in popup.walk() if isinstance(w, ModernButton) and 'Beatrice' in w.text]
+            self.assertTrue(bea_btns)
+            bea_btns[0].dispatch('on_release')
+            self.settle()
+            layout._flush_pending_ui_prefs()
+            saved = layout.services.load_user_settings()
+            self.assertEqual(saved.get('ui_theme'), 'rem')
+            self.assertEqual(saved.get('ui_reader_theme'), 'beatrice')
+            self.assertEqual(theme.resolve_reader_theme(layout._active_theme_id, layout._reader_theme_pref)['id'], 'beatrice')

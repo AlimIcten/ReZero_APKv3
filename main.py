@@ -2757,6 +2757,27 @@ class EMTAppLayout(BoxLayout):
             f"Hazır: Arc {self._next_suggested_arc} Bölüm {self._next_suggested_ch} seçildi."
         )
 
+    def set_update_check_interval(self, next_hours: int) -> bool:
+        try:
+            next_hours = int(next_hours)
+        except (TypeError, ValueError):
+            return False
+        if not self.services.save_user_setting("update_check_interval_hours", next_hours):
+            self.append_log("[Ayar Hatası]: Kontrol sıklığı kaydedilemedi; tekrar deneyin.")
+            return False
+        self.check_interval_hours = next_hours
+        label = get_interval_label(next_hours)
+        pal = ui_theme.get_active_theme()
+        self.btn_interval_cycle.text = label
+        self.btn_interval_cycle.btn_color = list(pal["success_bg"] if next_hours > 0 else pal["elevated"])
+
+        if not self.services.get_background_manager().schedule_update_check_alarm(next_hours):
+            self.btn_interval_cycle.btn_color = list(pal["warn_bg"])
+            self.append_log('[Takip Hatası]: Tercih kaydedildi fakat sistem işi kurulamadı; uygulama açılışında yeniden denenecek.')
+            return False
+        self.append_log(f"[Yeni Bölüm Takibi]: Kontrol sıklığı '{label}' olarak ayarlandı.")
+        return True
+
     def _cycle_update_check_interval(self, instance):
         hours_list = [h for h, _ in CHECK_INTERVAL_OPTIONS]
         try:
@@ -2764,20 +2785,7 @@ class EMTAppLayout(BoxLayout):
             next_hours = hours_list[(idx + 1) % len(hours_list)]
         except ValueError:
             next_hours = 24
-
-        if not self.services.save_user_setting("update_check_interval_hours", next_hours):
-            self.append_log("[Ayar Hatası]: Kontrol sıklığı kaydedilemedi; tekrar deneyin.")
-            return
-        self.check_interval_hours = next_hours
-        label = get_interval_label(next_hours)
-        self.btn_interval_cycle.text = label
-        self.btn_interval_cycle.btn_color = C_SUCCESS if next_hours > 0 else C_SECONDARY
-
-        if not self.services.get_background_manager().schedule_update_check_alarm(next_hours):
-            self.btn_interval_cycle.btn_color = C_WARNING
-            self.append_log('[Takip Hatası]: Tercih kaydedildi fakat sistem işi kurulamadı; uygulama açılışında yeniden denenecek.')
-            return
-        self.append_log(f"[Yeni Bölüm Takibi]: Kontrol sıklığı '{label}' olarak ayarlandı.")
+        self.set_update_check_interval(next_hours)
 
     def _on_check_new_chapters_now(self, instance):
         if getattr(self, "_checking_updates", False):
