@@ -2785,7 +2785,7 @@ class EMTAppLayout(BoxLayout):
             next_hours = hours_list[(idx + 1) % len(hours_list)]
         except ValueError:
             next_hours = 24
-        self.set_update_check_interval(next_hours)
+        EMTAppLayout.set_update_check_interval(self, next_hours)
 
     def _on_check_new_chapters_now(self, instance):
         if getattr(self, "_checking_updates", False):
