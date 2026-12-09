@@ -16,6 +16,7 @@ from kivy.uix.recycleview import RecycleView
 from kivy.uix.recycleview.views import RecycleDataViewBehavior
 
 from ..translator import is_separator_paragraph
+from . import theme as _theme
 from .widgets import (
     BoxLayout,
     CardBox,
@@ -222,16 +223,18 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
 
             if self._kind == "header":
                 self._sub_lbl.text = str(data.get("subtitle") or "")
+                self._sub_lbl.color = data.get("accent_color") or _theme.C_ACCENT
                 self._sub_lbl.height = sp(18)
                 self._sub_lbl.opacity = 1.0
-                self._sep_line.height = dp(1)
-                self._sep_line.opacity = 1.0
+                self._sep_line.bg_color = list(data.get("accent_color") or _theme.C_ACCENT)
+                self._sep_line.height = dp(2)
+                self._sep_line.opacity = 0.85
                 self.spacing = dp(6)
                 self.padding = [0, dp(4), 0, dp(8)]
 
                 self._body_lbl.bold = True
                 self._body_lbl.font_size = "19sp"
-                self._body_lbl.color = C_TEXT
+                self._body_lbl.color = data.get("text_color") or _theme.C_TEXT
                 self._body_lbl.halign = "left"
                 self._body_lbl.line_height = 1.25
                 self._body_lbl.width = target_w
@@ -249,7 +252,11 @@ class ReaderBlockRow(RecycleDataViewBehavior, BoxLayout):
                 fs = f"{int(data.get('font_size') or 15)}sp"
                 self._body_lbl.bold = False
                 self._body_lbl.font_size = fs
-                self._body_lbl.color = C_MUTED if self._kind == "sep" else C_TEXT
+                self._body_lbl.color = (
+                    (data.get("muted_color") or _theme.C_MUTED)
+                    if self._kind == "sep"
+                    else (data.get("text_color") or _theme.C_TEXT)
+                )
                 self._body_lbl.halign = "center" if self._kind == "sep" else "left"
                 self._body_lbl.line_height = _LINE_HEIGHT
                 self._body_lbl.width = target_w
@@ -294,10 +301,13 @@ class ChapterReaderModal:
         on_next_chapter=None,
         on_font_size_changed=None,
         on_save_position=None,
+        on_cycle_theme=None,
         initial_font_size: int = 15,
+        initial_theme=None,
     ):
         self._popup = None
         self._font_size = max(12, min(24, int(initial_font_size)))
+        self._theme_pal = dict(initial_theme) if initial_theme else dict(_theme.get_active_theme())
         self._state = None
         self._is_read = False
         self._is_loading = False
@@ -306,7 +316,19 @@ class ChapterReaderModal:
         self._on_next_chapter = on_next_chapter
         self._on_font_size_changed = on_font_size_changed
         self._on_save_position = on_save_position
+        self._on_cycle_theme = on_cycle_theme
 
+        self._root_card = None
+        self._header_card = None
+        self._footer_wrap = None
+        self._footer_dock = None
+        self._btn_close = None
+        self._font_pill = None
+        self._font_sep = None
+        self._btn_dec = None
+        self._btn_inc = None
+        self._btn_theme = None
+        self._loading_sub_lbl = None
         self._body_host = None
         self._rv: Optional[RecycleView] = None
         self._rv_layout: Optional[RecycleBoxLayout] = None
@@ -372,6 +394,17 @@ class ChapterReaderModal:
         self._header_title = ""
         self._header_subtitle = ""
         self._body_host = None
+        self._root_card = None
+        self._header_card = None
+        self._footer_wrap = None
+        self._footer_dock = None
+        self._btn_close = None
+        self._font_pill = None
+        self._font_sep = None
+        self._btn_dec = None
+        self._btn_inc = None
+        self._btn_theme = None
+        self._loading_sub_lbl = None
         self._rv = None
         self._rv_layout = None
         self._loading_overlay = None
@@ -462,6 +495,7 @@ class ChapterReaderModal:
     def _build_rv_data(self) -> List[Dict[str, object]]:
         width = self._content_width()
         fs = self._font_size
+        pal = self._theme_pal
         items: List[Dict[str, object]] = [
             {
                 "kind": "header",
@@ -471,6 +505,9 @@ class ChapterReaderModal:
                 "content_width": width,
                 "height": _estimate_block_height("header", self._header_title, width, fs),
                 "on_measured": self._on_row_measured,
+                "text_color": pal["text"],
+                "muted_color": pal["text_sec"],
+                "accent_color": pal["accent"],
             }
         ]
         for kind, text in self._blocks:
@@ -483,9 +520,72 @@ class ChapterReaderModal:
                     "content_width": width,
                     "height": _estimate_block_height(kind, text, width, fs),
                     "on_measured": self._on_row_measured,
+                    "text_color": pal["text"],
+                    "muted_color": pal["text_sec"],
+                    "accent_color": pal["accent"],
                 }
             )
         return items
+
+    def apply_theme(self, pal: Dict[str, object]):
+        if not pal:
+            return
+        self._theme_pal = dict(pal)
+        if self._popup is None:
+            return
+        bg_deep = list(pal["bg_deep"])
+        surface = list(pal["surface"])
+        elevated = list(pal["elevated"])
+        border = list(pal["border"])
+        accent_soft = list(pal["accent_soft"])
+        text = list(pal["text"])
+        text_sec = list(pal["text_sec"])
+        if self._root_card is not None:
+            self._root_card.bg_color = bg_deep
+        if self._header_card is not None:
+            self._header_card.bg_color = bg_deep
+        if self._btn_close is not None:
+            self._btn_close.btn_color = bg_deep
+        if self._header_loc_lbl is not None:
+            self._header_loc_lbl.color = text_sec
+        if self._font_pill is not None:
+            self._font_pill.bg_color = surface
+            self._font_pill.border_color = border
+        if self._font_sep is not None:
+            self._font_sep.bg_color = border
+        if self._btn_dec is not None:
+            self._btn_dec.btn_color = surface
+        if self._btn_inc is not None:
+            self._btn_inc.btn_color = surface
+        if self._btn_theme is not None:
+            self._btn_theme.btn_color = surface
+            self._btn_theme.border_color = border
+        if self._loading_overlay is not None:
+            self._loading_overlay.bg_color = bg_deep
+        if self._loading_title_lbl is not None:
+            self._loading_title_lbl.color = text
+        if self._loading_sub_lbl is not None:
+            self._loading_sub_lbl.color = text_sec
+        if self._footer_wrap is not None:
+            self._footer_wrap.bg_color = bg_deep
+        if self._footer_dock is not None:
+            self._footer_dock.bg_color = surface
+            self._footer_dock.border_color = border
+        if self._btn_epub is not None:
+            self._btn_epub.btn_color = elevated
+        if self._btn_next is not None:
+            self._btn_next.btn_color = accent_soft
+        self._sync_read_button()
+        if self._rv is not None and self._rv.data:
+            for item in self._rv.data:
+                item["text_color"] = pal["text"]
+                item["muted_color"] = pal["text_sec"]
+                item["accent_color"] = pal["accent"]
+            try:
+                self._rv.refresh_from_data()
+                self._rv.refresh_views()
+            except Exception:
+                pass
 
     def _total_content_height(self) -> float:
         if self._rv is None or not self._rv.data:
@@ -725,8 +825,9 @@ class ChapterReaderModal:
     def _sync_read_button(self):
         if self._btn_read_mark is None:
             return
+        pal = self._theme_pal
         self._btn_read_mark.text = "✓ Okundu" if self._is_read else "Okundu İşaretle"
-        self._btn_read_mark.btn_color = C_SUCCESS if self._is_read else C_SURFACE_CONTAINER
+        self._btn_read_mark.btn_color = list(pal["success_bg"] if self._is_read else pal["elevated"])
 
     def _step_font(self, delta: int):
         new_size = max(12, min(24, self._font_size + delta))
@@ -808,6 +909,7 @@ class ChapterReaderModal:
         if self._popup is not None:
             return
 
+        pal = self._theme_pal
         popup = ModalView(
             size_hint=(1.0, 1.0),
             auto_dismiss=True,
@@ -816,34 +918,37 @@ class ChapterReaderModal:
         )
         root = CardBox(
             orientation="vertical",
-            bg_color=C_BG_DEEP,
+            bg_color=pal["bg_deep"],
             border_color=C_TRANSPARENT,
             padding=0,
             spacing=0,
             radius_val=0,
         )
+        self._root_card = root
 
         header = CardBox(
             orientation="horizontal",
-            bg_color=C_BG_DEEP,
+            bg_color=pal["bg_deep"],
             border_color=C_TRANSPARENT,
             radius_val=0,
             size_hint_y=None,
-            height=dp(56),
-            padding=[dp(8), dp(4), dp(12), dp(4)],
+            height=dp(52),
+            padding=[dp(8), dp(2), dp(12), dp(2)],
             spacing=dp(6),
         )
+        self._header_card = header
         btn_close = ModernButton(
-            text="‹", font_size="24sp", btn_color=C_BG_DEEP,
+            text="‹", font_size="24sp", btn_color=pal["bg_deep"],
             size_hint=(None, None), size=(dp(48), dp(48)),
             radius_val=dp(24), visual_inset=dp(4),
         )
         btn_close.bind(on_release=self.dismiss)
+        self._btn_close = btn_close
         self._header_loc_lbl = Label(
             text="",
-            font_size="14sp",
+            font_size="13sp",
             bold=True,
-            color=C_TEXT,
+            color=pal["text_sec"],
             halign="left",
             valign="middle",
             shorten=True,
@@ -854,39 +959,54 @@ class ChapterReaderModal:
 
         font_pill = CardBox(
             orientation="horizontal",
-            bg_color=C_CARD,
-            border_color=C_HAIRLINE,
+            bg_color=pal["surface"],
+            border_color=pal["border"],
             radius_val=dp(20),
             size_hint=(None, None),
-            size=(dp(104), dp(48)),
+            size=(dp(96), dp(48)),
             padding=[dp(4), dp(6)],
             spacing=dp(2),
             pos_hint={"center_y": 0.5},
         )
+        self._font_pill = font_pill
         btn_dec = ModernButton(
-            text="A−", font_size="12sp", btn_color=C_CARD,
+            text="A−", font_size="12sp", btn_color=pal["surface"],
             size_hint=(1, 1), radius_val=dp(16),
         )
         btn_dec.bind(on_release=lambda *_: self._step_font(-1))
+        self._btn_dec = btn_dec
         font_sep = CardBox(
-            bg_color=C_HAIRLINE, border_color=C_TRANSPARENT,
-            radius_val=0, size_hint=(None, 0.6), width=dp(1),
+            bg_color=pal["border"], border_color=C_TRANSPARENT,
+            radius_val=0, size_hint=(None, 0.55), width=dp(1),
             pos_hint={"center_y": 0.5},
         )
+        self._font_sep = font_sep
         btn_inc = ModernButton(
-            text="A+", font_size="12sp", btn_color=C_CARD,
+            text="A+", font_size="12sp", btn_color=pal["surface"],
             size_hint=(1, 1), radius_val=dp(16),
         )
         btn_inc.bind(on_release=lambda *_: self._step_font(1))
+        self._btn_inc = btn_inc
         font_pill.add_widget(btn_dec)
         font_pill.add_widget(font_sep)
         font_pill.add_widget(btn_inc)
 
+        btn_theme = ModernButton(
+            text="Tema", font_size="11.5sp", btn_color=pal["surface"],
+            border_color=pal["border"],
+            size_hint=(None, None), size=(dp(56), dp(48)),
+            radius_val=dp(20), visual_inset=dp(6),
+            pos_hint={"center_y": 0.5},
+        )
+        btn_theme.bind(on_release=lambda *_: self._on_cycle_theme() if callable(self._on_cycle_theme) else None)
+        self._btn_theme = btn_theme
+
         header.add_widget(btn_close)
         header.add_widget(self._header_loc_lbl)
         header.add_widget(font_pill)
+        if callable(self._on_cycle_theme):
+            header.add_widget(btn_theme)
         root.add_widget(header)
-        root.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
 
         body_host = FloatLayout(size_hint=(1, 1))
         rv = style_scrollview(RecycleView(
@@ -901,7 +1021,7 @@ class ChapterReaderModal:
             default_size=(None, None),
             default_size_hint=(1, None),
             spacing=dp(_ROW_SPACING_DP),
-            padding=[dp(_BODY_PAD_X_DP), dp(18), dp(_BODY_PAD_X_DP), dp(32)],
+            padding=[dp(_BODY_PAD_X_DP), dp(14), dp(_BODY_PAD_X_DP), dp(28)],
         )
         rv_layout.bind(minimum_height=rv_layout.setter("height"))
         rv.add_widget(rv_layout)
@@ -912,7 +1032,7 @@ class ChapterReaderModal:
 
         overlay = CardBox(
             orientation="vertical",
-            bg_color=C_BG_DEEP,
+            bg_color=pal["bg_deep"],
             border_color=C_TRANSPARENT,
             radius_val=0,
             size_hint=(1, 1),
@@ -928,17 +1048,18 @@ class ChapterReaderModal:
             text="Bölüm yükleniyor…",
             font_size="15sp",
             bold=True,
-            color=C_TEXT,
+            color=pal["text"],
             width=dp(260),
         )
         loading_title.halign = "center"
         loading_sub = FlowLabel(
             text="Metin hazırlanıyor",
             font_size="12sp",
-            color=C_MUTED,
+            color=pal["text_sec"],
             width=dp(260),
         )
         loading_sub.halign = "center"
+        self._loading_sub_lbl = loading_sub
         loading_bar = SmoothProgressBar(
             max_val=100.0,
             val=28.0,
@@ -960,20 +1081,31 @@ class ChapterReaderModal:
         self._loading_bar = loading_bar
         root.add_widget(body_host)
 
-        root.add_widget(CardBox(bg_color=C_HAIRLINE, border_color=C_TRANSPARENT, radius_val=0, size_hint_y=None, height=dp(1)))
-        footer = CardBox(
-            orientation="horizontal",
-            bg_color=C_CARD,
+        # Floating minimal reader dock (v3 Modern Minimal)
+        footer_wrap = CardBox(
+            orientation="vertical",
+            bg_color=pal["bg_deep"],
             border_color=C_TRANSPARENT,
             radius_val=0,
             size_hint_y=None,
-            height=dp(60),
-            padding=[dp(12), dp(6)],
-            spacing=dp(8),
+            height=dp(68),
+            padding=[dp(14), dp(4), dp(14), dp(10)],
         )
+        self._footer_wrap = footer_wrap
+        footer = CardBox(
+            orientation="horizontal",
+            bg_color=pal["surface"],
+            border_color=pal["border"],
+            radius_val=dp(22),
+            size_hint_y=None,
+            height=dp(54),
+            padding=[dp(8), dp(3)],
+            spacing=dp(6),
+        )
+        self._footer_dock = footer
         self._btn_read_mark = ModernButton(
-            text="Okundu İşaretle", font_size="12sp", btn_color=C_SURFACE_CONTAINER,
-            size_hint_y=None, height=dp(48), radius_val=dp(20), visual_inset=dp(4),
+            text="Okundu İşaretle", font_size="12sp", btn_color=pal["elevated"],
+            size_hint_y=None, height=dp(48), radius_val=dp(18), visual_inset=dp(5),
         )
 
         def _toggle(*_):
@@ -984,9 +1116,9 @@ class ChapterReaderModal:
         self._btn_read_mark.bind(on_release=_toggle)
 
         self._btn_epub = ModernButton(
-            text="EPUB", font_size="12sp", btn_color=C_SURFACE_CONTAINER,
-            size_hint=(None, None), size=(dp(72), dp(48)),
-            radius_val=dp(20), visual_inset=dp(4),
+            text="EPUB", font_size="12sp", btn_color=pal["elevated"],
+            size_hint=(None, None), size=(dp(68), dp(48)),
+            radius_val=dp(18), visual_inset=dp(5),
         )
         self._btn_epub.bind(on_release=lambda *_: (
             self._on_open_external(self._state)
@@ -994,8 +1126,8 @@ class ChapterReaderModal:
         ))
 
         self._btn_next = ModernButton(
-            text="Sonraki ›", font_size="12sp", btn_color=C_PRIMARY_CONTAINER,
-            size_hint_y=None, height=dp(48), radius_val=dp(20), visual_inset=dp(4),
+            text="Sonraki ›", font_size="12sp", btn_color=pal["accent_soft"],
+            size_hint_y=None, height=dp(48), radius_val=dp(18), visual_inset=dp(5),
         )
 
         def _next_pressed(*_):
@@ -1008,7 +1140,8 @@ class ChapterReaderModal:
         footer.add_widget(self._btn_read_mark)
         footer.add_widget(self._btn_epub)
         footer.add_widget(self._btn_next)
-        root.add_widget(footer)
+        footer_wrap.add_widget(footer)
+        root.add_widget(footer_wrap)
         popup.add_widget(root)
 
         def closed(*args):

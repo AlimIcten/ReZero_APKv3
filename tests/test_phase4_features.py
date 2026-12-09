@@ -838,6 +838,49 @@ class Phase4ReaderAndUsageUITests(unittest.TestCase):
                 modal.dismiss()
             Window.size = old_size
 
+    def test_reader_modal_supports_independent_character_theme_and_live_switch(self):
+        from kivy.clock import Clock
+        from kivy.core.window import Window
+        from src.checkpoint import TranslationState
+        from src.ui import theme
+        from src.ui.reader_modal import ChapterReaderModal
+
+        self.addCleanup(lambda: theme.set_active_theme(theme.DEFAULT_THEME_ID))
+        old_size = Window.size
+        Window.size = (390, 844)
+        modal = None
+        try:
+            state = TranslationState(
+                arc_number=10,
+                chapter_id="arc10_chapter43",
+                chapter_key="43",
+                source_type="syosetu",
+                translated_chapter_title="Karışım \"Clarissa\"",
+                total_paragraphs=2,
+                current_index=2,
+                translated_paragraphs=["Birinci paragraf metni.", "İkinci paragraf metni."],
+                status="completed",
+                title_status="completed",
+                text_status="completed",
+            )
+            beatrice = theme.get_theme("beatrice")
+            modal = ChapterReaderModal(initial_font_size=16, initial_theme=beatrice)
+            modal.open(state)
+            for _ in range(3):
+                Clock.tick()
+            self.assertEqual(tuple(modal._root_card.bg_color), beatrice["bg_deep"])
+            self.assertEqual(tuple(modal._rv.data[0]["text_color"]), beatrice["text"])
+
+            subaru = theme.get_theme("subaru")
+            modal.apply_theme(subaru)
+            Clock.tick()
+            self.assertEqual(tuple(modal._root_card.bg_color), subaru["bg_deep"])
+            self.assertEqual(tuple(modal._rv.data[0]["text_color"]), subaru["text"])
+        finally:
+            if modal is not None:
+                modal.dismiss()
+            Window.size = old_size
+
 
 if __name__ == "__main__":
     unittest.main()

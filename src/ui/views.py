@@ -182,10 +182,10 @@ class TranslationView(ControllerScreen):
 
         self.start_btn = action(
             'Çeviriyi Başlat', self.controller.start_translation, C_PRIMARY,
-            radius_val=dp(26),
+            radius_val=dp(20), visual_inset=dp(4),
         )
-        self.start_btn.font_size = '14.5sp'
-        self.start_btn.height = dp(54)
+        self.start_btn.font_size = '14sp'
+        self.start_btn.height = dp(48)
 
         # 3. Canlı İlerleme Kartı
         self.progress_card = progress_card = stack()
@@ -215,8 +215,8 @@ class TranslationView(ControllerScreen):
         status_row = BoxLayout(orientation='horizontal', size_hint_y=None, spacing=dp(8))
         self.status_label = FlowLabel(text='Kaynak ve bölüm seçip başlayabilirsiniz.', font_size='13.5sp', bold=True)
         self.progress_pct_label = Label(
-            text='%0', font_size='13.5sp', bold=True, color=C_ACCENT,
-            size_hint=(None, None), size=(dp(48), dp(24)),
+            text='%0', font_size='17sp', bold=True, color=C_ACCENT,
+            size_hint=(None, None), size=(dp(56), dp(26)),
             halign='right', valign='top', markup=False,
         )
         self.progress_pct_label.bind(size=lambda w, v: setattr(w, 'text_size', v))
@@ -226,7 +226,7 @@ class TranslationView(ControllerScreen):
         status_row.add_widget(self.progress_pct_label)
         progress_card.add_widget(status_row)
 
-        self.progress_bar = SmoothProgressBar(size_hint_y=None, height=dp(8))
+        self.progress_bar = SmoothProgressBar(size_hint_y=None, height=dp(5))
         progress_card.add_widget(self.progress_bar)
         self.progress_detail_label = FlowLabel(
             text='Henüz paragraf ilerlemesi yok.',

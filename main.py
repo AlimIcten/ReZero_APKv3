@@ -397,6 +397,8 @@ class EMTAppLayout(BoxLayout):
             on_next_chapter=self._open_next_completed_chapter,
             on_font_size_changed=lambda size: self._save_ui_pref("ui_reader_font_size", int(size)),
             on_save_position=self._save_reader_position,
+            on_cycle_theme=self._on_cycle_reader_theme,
+            initial_theme=ui_theme.resolve_reader_theme(self._active_theme_id, self._reader_theme_pref),
         )
         self._restore_ui_preferences()
         self._update_start_button_summary()
@@ -590,6 +592,12 @@ class EMTAppLayout(BoxLayout):
             self._save_ui_pref("ui_reader_theme", clean)
         return clean
 
+    def _on_cycle_reader_theme(self):
+        order = ui_theme.THEME_ORDER
+        current_id = ui_theme.resolve_reader_theme(self._active_theme_id, self._reader_theme_pref)["id"]
+        idx = (order.index(current_id) + 1) % len(order) if current_id in order else 0
+        self.apply_reader_theme_pref(order[idx], persist=True)
+
     def _deferred_init(self, dt):
         self._prefill_api_key()
         self._report_recovery_candidates()
@@ -729,7 +737,7 @@ class EMTAppLayout(BoxLayout):
             self.start_btn.opacity = 0.0
             self.start_btn.disabled = True
         else:
-            self.start_btn.height = dp(48) if compact else dp(54)
+            self.start_btn.height = dp(48)
             self.start_btn.opacity = 1.0
             if not self.is_running:
                 self.start_btn.disabled = False
