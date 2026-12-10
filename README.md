@@ -9,6 +9,7 @@
 
 [![CI](https://github.com/AlimIcten/ReZero_APKv3/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/AlimIcten/ReZero_APKv3/actions/workflows/android.yml)
 [![Release](https://img.shields.io/github/v/release/AlimIcten/ReZero_APKv3)](https://github.com/AlimIcten/ReZero_APKv3/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.14-3776AB?logo=python&logoColor=white)
 ![Kivy](https://img.shields.io/badge/Kivy-2.3.1-191A1B)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20%C2%B7%20arm64--v8a-3DDC84?logo=android&logoColor=white)
@@ -116,7 +117,7 @@ Güvenlik açıklarını **herkese açık issue olarak bildirmeyin**; süreç i�
 
 ### Lisans
 
-Lisans henüz belirlenmedi. Bir lisans dosyası eklenene kadar tüm hakları saklıdır.
+[GNU General Public License v3.0](LICENSE) altında lisanslanmıştır.
 
 ### İletişim
 
@@ -205,7 +206,7 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and th
 
 ### License
 
-No license has been chosen yet. Until a license file is added, all rights are reserved.
+Licensed under the [GNU General Public License v3.0](LICENSE).
 
 ### Contact
 
