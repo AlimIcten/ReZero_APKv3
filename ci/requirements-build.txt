@@ -1,8 +1,8 @@
 -r requirements-test.txt
-Cython==3.3.0
+Cython==3.3.2
 pexpect==4.9.0
 ptyprocess==0.7.0
-packaging==26.3
+packaging==26.4
 sh==2.4.0
 appdirs==1.4.4
 colorama==0.4.6
