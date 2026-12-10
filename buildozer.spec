@@ -10,7 +10,7 @@ source.exclude_patterns = *.md,*.pyc,*.tar.gz,emt.py,config.json.example,.env,.e
 version = 1.4.1
 # Monotonic Android versionCode (> legacy 3.5.0 = 102630500); increment on every release (1.3.2 -> 102640302).
 android.numeric_version = 102640401
-requirements = python3==3.14.2,kivy==2.3.1,pyjnius==1.7.0,certifi==2026.7.22,chardet==5.2.0
+requirements = python3==3.14.2,kivy==2.3.1,pyjnius==1.7.0,certifi==2026.11.20,chardet==5.2.0
 p4a.commit = 58d21141f17c889bf8585f5665921d72028f8831
 # Keep app sources byte-identical so the finished APK can be checked against staging.
 p4a.extra_args = --no-byte-compile-python --native-service=org.emt.background.TranslationForegroundService
