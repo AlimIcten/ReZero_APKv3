@@ -62,3 +62,17 @@ artifacts/android-storage-20261029/*
 project_source_code.txt
 project_code_dump*.txt
 audit_export*.txt
+
+# Test / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editor / OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
