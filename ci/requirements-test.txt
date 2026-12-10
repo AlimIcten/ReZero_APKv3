@@ -1,10 +1,10 @@
-Kivy==2.3.1
+Kivy==2.3.2
 Kivy-Garden==0.1.5
-docutils==0.23
+docutils==0.23.1
 Pygments==2.21.0
 filetype==1.2.0
 requests==2.34.2
-charset-normalizer==3.5.2
-idna==3.20
+charset-normalizer==3.5.3
+idna==3.21
 urllib3==2.8.0
 certifi==2026.11.20
