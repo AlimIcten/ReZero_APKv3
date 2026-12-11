@@ -13,6 +13,12 @@ bin/
 *.apk
 *.aab
 build_*.log
+android_app/.gradle/
+android_app/build/
+android_app/app/build/
+android_app/local.properties
+android_app/app/src/main/python/
+android_app/app/src/main/assets/emt_seed/
 
 # Secrets, keys, and local user configuration
 .env
