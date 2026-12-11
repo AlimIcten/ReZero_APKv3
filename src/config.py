@@ -23,7 +23,11 @@ except ImportError:
 try:
     from kivy.utils import platform
 except ImportError:
-    platform = "android" if "ANDROID_ARGUMENT" in os.environ else "linux"
+    platform = "android" if (
+        "ANDROID_ARGUMENT" in os.environ
+        or "ANDROID_ROOT" in os.environ
+        or "ANDROID_DATA" in os.environ
+    ) else "linux"
 
 from .exceptions import ConfigNotFoundError, ConfigValidationError, TranslationCancelledError
 from .config_schema import integer_value, model_list, normalize_config, normalize_settings

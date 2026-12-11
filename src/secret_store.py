@@ -41,7 +41,13 @@ def _secret_lock(directory):
 
 
 def _android_cipher(mode: int, nonce: Optional[bytes] = None):
-    from jnius import autoclass, cast
+    try:
+        from jnius import autoclass, cast
+        use_chaquopy = False
+    except ImportError:
+        from java import jclass as autoclass
+        cast = lambda _iface, obj: obj
+        use_chaquopy = True
 
     KeyStore = autoclass("java.security.KeyStore")
     Cipher = autoclass("javax.crypto.Cipher")
@@ -53,7 +59,6 @@ def _android_cipher(mode: int, nonce: Optional[bytes] = None):
         if mode == 2:
             raise SecretStorageError("Keystore anahtarı bulunamadı; API anahtarını yeniden girin.")
         KeyGenerator = autoclass("javax.crypto.KeyGenerator")
-        # PyJNIus'ta Java inner class'ları '$' ile çağrılmalıdır
         KeyGenBuilder = autoclass("android.security.keystore.KeyGenParameterSpec$Builder")
         KeyProperties = autoclass("android.security.keystore.KeyProperties")
         spec = (
@@ -71,13 +76,11 @@ def _android_cipher(mode: int, nonce: Optional[bytes] = None):
         generator.init(spec)
         key = generator.generateKey()
 
-    # generateKey() returns SecretKey, while getKey() returns Key. PyJNIus can
-    # choose Cipher.init's Certificate overload for the generated key unless
-    # both paths explicitly expose the java.security.Key interface.
     key = cast("java.security.Key", key)
     cipher = Cipher.getInstance("AES/GCM/NoPadding")
     if mode == 2:  # DECRYPT_MODE
-        cipher.init(mode, key, GCMParameterSpec(128, list(nonce)))
+        iv_arg = bytes(nonce) if use_chaquopy else list(nonce)
+        cipher.init(mode, key, GCMParameterSpec(128, iv_arg))
     else:          # ENCRYPT_MODE
         cipher.init(mode, key)
     return cipher
