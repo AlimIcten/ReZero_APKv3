@@ -61,6 +61,10 @@ class EMTBridge:
         self._root.mkdir(parents=True, exist_ok=True)
         if assets_root:
             self._seed_bundled_assets(Path(assets_root))
+            try:
+                os.chdir(str(self._root))
+            except OSError:
+                pass
         self.session = AppSession(root=self._root)
         self._lock = threading.RLock()
         self._cancel_event = threading.Event()
@@ -569,7 +573,7 @@ class EMTBridge:
 
     def get_glossary_entries(self, filter_mode: str = "all", query: str = "", limit: int = 120, offset: int = 0) -> str:
         try:
-            gl = self.session.get_glossary()
+            gl = self.session.get_glossary(path=str(self._root / "glossary.json"))
             all_rows = gl.search(query or "", limit=10000)
             custom_count = sum(1 for _, _, cat in all_rows if cat == "Özel")
             filtered = []
@@ -597,7 +601,7 @@ class EMTBridge:
 
     def upsert_glossary_term(self, src: str, tr: str, category: str = "terms") -> str:
         try:
-            gl = self.session.get_glossary()
+            gl = self.session.get_glossary(path=str(self._root / "glossary.json"))
             s, t = str(src or "").strip(), str(tr or "").strip()
             if not s or not t:
                 return _json_err("Kaynak ve Türkçe karşılık boş olamaz.", code="invalid")
@@ -608,7 +612,7 @@ class EMTBridge:
 
     def delete_glossary_term(self, src: str) -> str:
         try:
-            gl = self.session.get_glossary()
+            gl = self.session.get_glossary(path=str(self._root / "glossary.json"))
             removed = gl.remove_user_term(str(src or "").strip())
             return _json_ok(removed=bool(removed))
         except Exception as exc:

@@ -41,5 +41,21 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name="org.emt.background.EpubContentProvider"
+            android:authorities="${applicationId}.epubprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <service
+            android:name="org.emt.background.TranslationForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="org.emt.background.UpdateCheckJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

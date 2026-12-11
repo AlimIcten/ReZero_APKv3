@@ -40,6 +40,18 @@ def _secret_lock(directory):
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+def _use_chaquopy() -> bool:
+    try:
+        import jnius  # noqa: F401
+        return False
+    except ImportError:
+        return True
+
+
+def _to_java_bytes(data: bytes):
+    return bytes(data) if _use_chaquopy() else list(data)
+
+
 def _android_cipher(mode: int, nonce: Optional[bytes] = None):
     try:
         from jnius import autoclass, cast
@@ -119,7 +131,7 @@ def save_android_secret(internal_dir: Path, value: str) -> bool:
 
 def _save_android_secret_unlocked(internal_dir, clean_val):
     cipher = _android_cipher(1)
-    raw_bytes = list(clean_val.encode("utf-8"))
+    raw_bytes = _to_java_bytes(clean_val.encode("utf-8"))
     encrypted = bytes([(b + 256) % 256 for b in cipher.doFinal(raw_bytes)])
     nonce = bytes([(b + 256) % 256 for b in cipher.getIV()])
     payload = "ENC:" + base64.b64encode(nonce + encrypted).decode("ascii")
@@ -142,7 +154,7 @@ def _decode_secret(content: str, *, allow_legacy: bool = True) -> str:
             raw = base64.b64decode(raw_b64, validate=True)
             if len(raw) < 28:  # 12-byte nonce + 16-byte GCM tag
                 raise ValueError("invalid encrypted payload")
-            plain_signed = _android_cipher(2, raw[:12]).doFinal(list(raw[12:]))
+            plain_signed = _android_cipher(2, raw[:12]).doFinal(_to_java_bytes(raw[12:]))
             plain = bytes((b + 256) % 256 for b in plain_signed).decode("utf-8")
         if not plain.strip():
             raise ValueError("empty secret")
