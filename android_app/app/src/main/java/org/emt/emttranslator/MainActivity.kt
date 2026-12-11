@@ -86,12 +86,33 @@ class MainActivity : ComponentActivity() {
             EMTTheme(themeId = viewModel.themeId) {
                 EMTAppShell(
                     vm = viewModel,
+                    onOpenExternalFile = { path -> openExternalEpub(path) },
                     onShareFile = { path -> shareLocalFile(path) },
                     onScheduleUpdateCheck = { hours -> scheduleUpdateCheckJob(hours) },
                     onRequestBatteryOptimization = { requestIgnoreBatteryOptimization() },
                     onOpenUrl = { url -> openExternalUrl(url) },
                 )
             }
+        }
+    }
+
+    private fun openExternalEpub(path: String) {
+        try {
+            val f = File(path)
+            if (!f.isFile) return
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
+            val mime = if (path.endsWith(".epub", true)) "application/epub+zip" else "*/*"
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (viewIntent.resolveActivity(packageManager) != null) {
+                startActivity(Intent.createChooser(viewIntent, "EPUB Uygulamasıyla Aç"))
+            } else {
+                shareLocalFile(path)
+            }
+        } catch (_: Exception) {
+            shareLocalFile(path)
         }
     }
 
@@ -140,6 +161,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun EMTAppShell(
     vm: EMTViewModel,
+    onOpenExternalFile: (String) -> Unit,
     onShareFile: (String) -> Unit,
     onScheduleUpdateCheck: (Int) -> Unit,
     onRequestBatteryOptimization: () -> Unit,
@@ -200,15 +222,13 @@ private fun EMTAppShell(
                         MainTab.CHAPTERS -> ChaptersScreen(
                             vm = vm,
                             onOpenSettings = { overlay = OverlayRoute.Settings },
-                            onOpenReader = { id ->
-                                vm.openReader(id)
-                                overlay = OverlayRoute.Reader(id)
-                            },
+                            onOpenExternalFile = onOpenExternalFile,
                             onNavigateToTranslate = { activeTab = MainTab.TRANSLATE },
                         )
                         MainTab.LIBRARY -> LibraryScreen(
                             vm = vm,
                             onOpenSettings = { overlay = OverlayRoute.Settings },
+                            onOpenExternalFile = onOpenExternalFile,
                             onOpenReader = { id ->
                                 vm.openReader(id)
                                 overlay = OverlayRoute.Reader(id)

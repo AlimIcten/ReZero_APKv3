@@ -61,7 +61,7 @@ import org.emt.emttranslator.ui.theme.PlusJakartaSans
 fun ChaptersScreen(
     vm: EMTViewModel,
     onOpenSettings: () -> Unit,
-    onOpenReader: (String) -> Unit,
+    onOpenExternalFile: (String) -> Unit,
     onNavigateToTranslate: () -> Unit,
 ) {
     val c = LocalEMTColors.current
@@ -233,7 +233,9 @@ fun ChaptersScreen(
                             .fillMaxWidth()
                             .clickable {
                                 if (item.status == "completed" && item.chapterId.isNotBlank()) {
-                                    onOpenReader(item.chapterId)
+                                    vm.exportChapterEpub(item.chapterId, silent = true) { path ->
+                                        onOpenExternalFile(path)
+                                    }
                                 } else {
                                     vm.rangeInput = item.chapterKey
                                     vm.startTranslation(vm.selectedSource, vm.selectedArc, item.chapterKey)
@@ -285,7 +287,11 @@ fun ChaptersScreen(
                             CompactPillButton(
                                 text = "Oku",
                                 filled = false,
-                                onClick = { onOpenReader(item.chapterId) },
+                                onClick = {
+                                    vm.exportChapterEpub(item.chapterId, silent = true) { path ->
+                                        onOpenExternalFile(path)
+                                    }
+                                },
                             )
                         } else {
                             CompactPillButton(

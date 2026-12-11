@@ -105,11 +105,16 @@ class EMTBridge:
 
     def _emit(self, event_type: str, **payload: Any):
         cb = self._event_cb
-        if callable(cb):
-            try:
-                cb(json.dumps({"type": event_type, **payload}, ensure_ascii=False))
-            except Exception:
-                pass
+        if cb is None:
+            return
+        data = json.dumps({"type": event_type, **payload}, ensure_ascii=False)
+        try:
+            if hasattr(cb, "onEvent"):
+                cb.onEvent(data)
+            elif callable(cb):
+                cb(data)
+        except Exception:
+            pass
 
     def _append_log(self, msg: str):
         line = str(msg or "").strip()
@@ -155,7 +160,7 @@ class EMTBridge:
 
     def _available_arcs(self, source: str) -> List[int]:
         try:
-            arcs = self.session.get_toc_manager().get_available_arcs(source_type=source)
+            arcs = self.session.get_toc_manager().get_available_arcs(source=source)
             return list(arcs) if arcs else list(range(1, 11))
         except Exception:
             return list(range(1, 11))
@@ -248,13 +253,19 @@ class EMTBridge:
             on_finished=_on_finished,
         )
 
+        active_models = self._current_models()
+        keys = self._all_api_keys(cfg)
+        primary_key = keys[0] if keys else ""
+
         def _run():
             try:
                 controller.run(
-                    source_type=src,
-                    arc_number=arc_num,
-                    start_key=start_key,
-                    end_key=end_key,
+                    primary_key,
+                    active_models,
+                    src,
+                    arc_num,
+                    start_key,
+                    end_key,
                 )
             except TranslationCancelledError:
                 self._append_log("[İptal] Çeviri durduruldu; ilerleme kaydedildi.")
@@ -277,15 +288,26 @@ class EMTBridge:
         self._emit("status", status="Durduruluyor…")
         return _json_ok(cancelling=True)
 
+    def cancel_translation(self) -> str:
+        return self.stop_translation()
+
+    def get_translation_progress(self) -> str:
+        with self._lock:
+            return _json_ok(progress=dict(self._progress), logs=list(self._recent_logs[-40:]))
+
     # ---------------- TOC (BÖLÜMLER) ----------------
+
+    def get_toc_chapters(self, source: str = "syosetu", arc: int = 10, filter_mode: str = "all", query: str = "") -> str:
+        return self.get_toc_entries(source=source, arc=arc, filter_mode=filter_mode, query=query)
 
     def get_toc_entries(self, source: str = "syosetu", arc: int = 10, filter_mode: str = "all", query: str = "") -> str:
         try:
             src = "wct" if str(source).lower() == "wct" else "syosetu"
             arc_num = int(arc)
             toc = self.session.get_toc_manager()
-            entries = toc.get_cached_entries(arc_num, source_type=src) or []
+            entries = toc.get_cached_entries(src, arc_num) or []
             cp_mgr = self.session.checkpoint_manager()
+            read_store = self.session.get_read_status_store()
             summaries = cp_mgr.list_summaries()
             done_keys = {}
             for s in summaries:
@@ -300,19 +322,27 @@ class EMTBridge:
                 summ = done_keys.get(key)
                 is_done = bool(summ and summ.is_complete)
                 pct = int(round(summ.progress_percent)) if summ else 0
+                status = "completed" if is_done else ("partial" if summ else "pending")
+                is_read = bool(read_store.is_read(summ.chapter_id)) if summ else False
                 if is_done:
                     done_count += 1
                 if filter_mode == "done" and not is_done:
                     continue
                 if filter_mode == "pending" and is_done:
                     continue
-                title = str(e.translated_title or e.title or f"Bölüm {key}")
+                title = str(
+                    getattr(e, "translated_title", "")
+                    or getattr(e, "original_title", "")
+                    or f"Bölüm {key}"
+                )
                 if q and q not in key.lower() and q not in title.lower():
                     continue
                 items.append({
                     "chapter_key": key,
                     "title": title,
+                    "status": status,
                     "is_done": is_done,
+                    "is_read": is_read,
                     "progress_percent": pct,
                     "chapter_id": summ.chapter_id if summ else "",
                 })
@@ -333,7 +363,7 @@ class EMTBridge:
             src = "wct" if str(source).lower() == "wct" else "syosetu"
             arc_num = int(arc)
             toc = self.session.get_toc_manager()
-            entries = toc.fetch_and_merge_toc(arc_num, source_type=src)
+            entries = toc.fetch_and_merge_toc(src, arc_num)
             return _json_ok(fetched=len(entries or []))
         except Exception as exc:
             return _json_err(str(exc))
@@ -491,21 +521,36 @@ class EMTBridge:
         except Exception as exc:
             return _json_err(str(exc))
 
+    def export_epub(self, chapter_id: str) -> str:
+        return self.rebuild_epub(chapter_id)
+
     def rebuild_epub(self, chapter_id: str) -> str:
         try:
             cp_mgr = self.session.checkpoint_manager()
             state = cp_mgr.load(chapter_id)
             if state is None:
                 return _json_err("Bölüm bulunamadı.", code="not_found")
+            existing = get_epub_path(
+                state,
+                output_dir=str(self._root / "output"),
+                relative_chapter_number=state.chapter_key or None,
+            )
+            if existing.is_file():
+                return _json_ok(epub_path=str(existing))
             path = self.session.build_epub_from_state(state)
             return _json_ok(epub_path=str(path))
         except Exception as exc:
             return _json_err(str(exc))
 
-    def build_omnibus(self, arc: int, source: str = "syosetu") -> str:
+    def build_omnibus(self, source: Any = "syosetu", arc: Any = 10) -> str:
         try:
-            src = "wct" if str(source).lower() == "wct" else "syosetu"
-            arc_num = int(arc)
+            # Support both (source, arc) and legacy (arc, source) argument order
+            if isinstance(source, int) and isinstance(arc, str):
+                arc_num = int(source)
+                src = "wct" if arc.lower() == "wct" else "syosetu"
+            else:
+                src = "wct" if str(source).lower() == "wct" else "syosetu"
+                arc_num = int(arc)
             cp_mgr = self.session.checkpoint_manager()
             states = [
                 cp_mgr.load(s.chapter_id)
@@ -515,7 +560,12 @@ class EMTBridge:
             states = [st for st in states if st is not None]
             if not states:
                 return _json_err("Bu Arc için tamamlanmış bölüm bulunamadı.", code="empty")
-            out_path = build_arc_omnibus_epub(states, self._root / "output", arc_num, source_type=src)
+            out_path = build_arc_omnibus_epub(
+                states,
+                output_dir=str(self._root / "output"),
+                arc_number=arc_num,
+                source_type=src,
+            )
             return _json_ok(epub_path=str(out_path), chapters=len(states))
         except Exception as exc:
             return _json_err(str(exc))
@@ -528,18 +578,24 @@ class EMTBridge:
             cache = self.session.get_illustration_cache()
             arc_num = int(arc)
             available_arcs = repo.get_available_arcs() or list(range(1, 11))
-            volumes = repo.get_volumes_for_arc(arc_num) or []
-            raw_items = repo.get_items(arc_num, volume=volume) or []
+            catalog = repo.get_cached_arc(arc_num)
+            volumes = list(getattr(catalog, "volumes", None) or repo.get_known_volumes(arc_num) or [])
+            raw_items = list(getattr(catalog, "items", None) or [])
+            if volume is not None:
+                raw_items = [it for it in raw_items if int(getattr(it, "volume", 0)) == int(volume)]
             items = []
-            for it in raw_items:
+            for idx, it in enumerate(raw_items):
                 thumb = cache.get_cached_path(it.thumb_url, tier="thumb") if getattr(it, "thumb_url", "") else None
                 full = cache.get_cached_path(it.full_url, tier="full") if getattr(it, "full_url", "") else None
+                vol_num = int(getattr(it, "volume", 0) or 0)
                 items.append({
-                    "volume": int(it.volume),
-                    "title": str(it.title),
+                    "id": str(getattr(it, "filename", "") or f"img_{idx}"),
+                    "volume": f"Cilt {vol_num}" if vol_num > 0 else "",
+                    "caption": str(getattr(it, "title", "") or ""),
+                    "title": str(getattr(it, "title", "") or ""),
                     "kind": str(getattr(it, "kind", "illustration")),
-                    "thumb_url": str(it.thumb_url),
-                    "full_url": str(it.full_url),
+                    "thumb_url": str(getattr(it, "thumb_url", "") or ""),
+                    "full_url": str(getattr(it, "full_url", "") or ""),
                     "thumb_path": str(thumb) if thumb else "",
                     "full_path": str(full) if full else "",
                 })
@@ -556,7 +612,7 @@ class EMTBridge:
     def refresh_gallery(self, arc: int = 10) -> str:
         try:
             repo = self.session.get_illustration_repository()
-            repo.refresh_arc(int(arc))
+            repo.refresh_arc(int(arc), force=True)
             return self.get_gallery_state(int(arc))
         except Exception as exc:
             return _json_err(str(exc))
@@ -621,16 +677,33 @@ class EMTBridge:
     def get_glossary_sync_status(self) -> str:
         try:
             mgr = self.session.get_glossary_sync_manager()
-            st = mgr.get_status_summary()
-            return _json_ok(status=st)
+            st = mgr.get_status()
+            label = (
+                str(getattr(st, "last_summary", "") or "").strip()
+                or str(getattr(st, "countdown_text", "") or "").strip()
+                or "Otomatik tarama hazır"
+            )
+            return _json_ok(status={
+                "label": label,
+                "is_due": bool(getattr(st, "is_due", False)),
+                "countdown_text": str(getattr(st, "countdown_text", "") or ""),
+            })
         except Exception as exc:
             return _json_err(str(exc))
 
     def sync_glossary_now(self, force: bool = True) -> str:
         try:
             mgr = self.session.get_glossary_sync_manager()
-            res = mgr.sync(force=bool(force))
-            return _json_ok(result=res if isinstance(res, dict) else {"done": True})
+            res = mgr.sync_now(force=bool(force))
+            err = str(getattr(res, "error", "") or "").strip()
+            if err:
+                return _json_err(err)
+            summary = str(getattr(res, "summary_text", "") or "").strip() or "Sözlük taraması tamamlandı"
+            return _json_ok(
+                summary=summary,
+                added_terms=int(getattr(res, "added_terms", 0) or 0),
+                updated_voices=int(getattr(res, "updated_voices", 0) or 0),
+            )
         except Exception as exc:
             return _json_err(str(exc))
 
@@ -670,10 +743,14 @@ class EMTBridge:
     def save_setting(self, key: str, value_json: str) -> str:
         try:
             val = json.loads(value_json)
-            ok = self.session.save_user_setting(str(key), val)
+            k = str(key)
+            if k == "rpm":
+                ok = self.session.save_user_rpm(int(val))
+            else:
+                ok = self.session.save_user_setting(k, val)
             if not ok:
                 return _json_err("Ayar kaydedilemedi.", code="save_failed")
-            return _json_ok(key=str(key), value=val)
+            return _json_ok(key=k, value=val)
         except Exception as exc:
             return _json_err(str(exc))
 
@@ -726,16 +803,21 @@ class EMTBridge:
     def check_app_update_now(self, force: bool = True) -> str:
         try:
             mgr = self.session.get_app_update_manager()
-            info = mgr.check_for_update(force=bool(force))
-            if info is None:
+            res = mgr.check_for_update(__version__, force=bool(force))
+            if res is None:
                 return _json_ok(has_update=False, current_version=__version__)
+            err = str(getattr(res, "error", "") or "").strip()
+            has_upd = bool(getattr(res, "update_available", False))
+            if err and not has_upd:
+                return _json_err(err)
+            rel = getattr(res, "release", None)
             return _json_ok(
-                has_update=bool(getattr(info, "has_update", False)),
+                has_update=has_upd,
                 current_version=__version__,
-                latest_version=str(getattr(info, "latest_version", "")),
-                release_url=str(getattr(info, "release_url", "")),
-                apk_url=str(getattr(info, "apk_url", "")),
-                notes=str(getattr(info, "release_notes", "")),
+                latest_version=str(getattr(rel, "version", "") or getattr(rel, "tag_name", "") or ""),
+                release_url=str(getattr(rel, "html_url", "") or ""),
+                apk_url=str(getattr(rel, "apk_url", "") or ""),
+                notes=str(getattr(rel, "body", "") or ""),
             )
         except Exception as exc:
             return _json_err(str(exc))

@@ -20,10 +20,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -63,6 +64,7 @@ import org.emt.emttranslator.ui.theme.PlusJakartaSans
 fun LibraryScreen(
     vm: EMTViewModel,
     onOpenSettings: () -> Unit,
+    onOpenExternalFile: (String) -> Unit,
     onOpenReader: (String) -> Unit,
     onShareFile: (String) -> Unit,
 ) {
@@ -154,7 +156,15 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .clickable {
                                 if (item.isOmnibus) {
-                                    if (item.epubPath.isNotBlank()) onShareFile(item.epubPath)
+                                    if (item.epubPath.isNotBlank()) onOpenExternalFile(item.epubPath)
+                                } else if (item.isComplete) {
+                                    if (item.epubPath.isNotBlank()) {
+                                        onOpenExternalFile(item.epubPath)
+                                    } else {
+                                        vm.exportChapterEpub(item.chapterId, silent = true) { path ->
+                                            onOpenExternalFile(path)
+                                        }
+                                    }
                                 } else {
                                     onOpenReader(item.chapterId)
                                 }
@@ -244,8 +254,22 @@ fun LibraryScreen(
                 )
                 ThinDivider()
                 SheetActionRow(
-                    icon = Icons.Outlined.MenuBook,
-                    label = "Okuyucuda Aç",
+                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    label = "Harici Uygulamada Aç",
+                    onClick = {
+                        menuItem = null
+                        if (item.epubPath.isNotBlank()) {
+                            onOpenExternalFile(item.epubPath)
+                        } else {
+                            vm.exportChapterEpub(item.chapterId, silent = true) { path ->
+                                onOpenExternalFile(path)
+                            }
+                        }
+                    },
+                )
+                SheetActionRow(
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    label = "Yerel Okuyucuda Aç",
                     onClick = {
                         menuItem = null
                         onOpenReader(item.chapterId)
@@ -261,10 +285,10 @@ fun LibraryScreen(
                 )
                 SheetActionRow(
                     icon = Icons.Outlined.Share,
-                    label = "EPUB Oluştur ve Paylaş",
+                    label = "EPUB Paylaş",
                     onClick = {
                         menuItem = null
-                        vm.exportChapterEpub(item.chapterId) { path -> onShareFile(path) }
+                        vm.exportChapterEpub(item.chapterId, silent = true) { path -> onShareFile(path) }
                     },
                 )
                 SheetActionRow(

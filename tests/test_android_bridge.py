@@ -109,6 +109,26 @@ class AndroidBridgeTests(unittest.TestCase):
             finally:
                 bridge.close()
 
+    def test_all_kotlin_bridge_endpoints_succeed_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = self._make_bridge(Path(tmp))
+            try:
+                self.assertTrue(json.loads(bridge.get_toc_chapters("syosetu", 10, "all", ""))["ok"])
+                self.assertTrue(json.loads(bridge.get_gallery_state(10))["ok"])
+                self.assertTrue(json.loads(bridge.get_glossary_sync_status())["ok"])
+                self.assertTrue(json.loads(bridge.cancel_translation())["ok"])
+                self.assertTrue(json.loads(bridge.get_translation_progress())["ok"])
+                self.assertTrue(json.loads(bridge.save_setting("rpm", "15"))["ok"])
+                snap = json.loads(bridge.get_settings_snapshot())
+                self.assertTrue(snap["ok"])
+                self.assertEqual(snap["rpm"], 15)
+                # Empty omnibus returns structured code="empty", not TypeError/AttributeError
+                omni = json.loads(bridge.build_omnibus("syosetu", 10))
+                self.assertFalse(omni["ok"])
+                self.assertEqual(omni["code"], "empty")
+            finally:
+                bridge.close()
+
 
 if __name__ == "__main__":
     unittest.main()

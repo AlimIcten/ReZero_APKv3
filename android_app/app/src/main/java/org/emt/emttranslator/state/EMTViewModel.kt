@@ -419,12 +419,12 @@ class EMTViewModel(
         }
     }
 
-    fun exportChapterEpub(chapterId: String, onReady: (String) -> Unit = {}) {
+    fun exportChapterEpub(chapterId: String, silent: Boolean = false, onReady: (String) -> Unit = {}) {
         viewModelScope.launch {
             val res = bridge.exportEpub(chapterId)
             if (res.optBoolean("ok", false)) {
                 val path = res.optString("epub_path", "")
-                emitToast("EPUB hazır")
+                if (!silent) emitToast("EPUB hazır")
                 refreshLibrary()
                 if (path.isNotBlank()) onReady(path)
             } else {
@@ -575,7 +575,7 @@ class EMTViewModel(
             val res = bridge.syncGlossaryNow(true)
             glossaryLoading = false
             if (res.optBoolean("ok", false)) {
-                emitToast("Sözlük taraması tamamlandı")
+                emitToast(res.optString("summary", "Sözlük taraması tamamlandı"))
                 refreshGlossary()
             } else {
                 emitToast(res.optString("error", "Tarama başarısız"))

@@ -151,13 +151,16 @@ class PythonBridge(
 }
 
 class EventCallbackAdapter(
-    private val onEvent: (JSONObject) -> Unit,
+    private val callback: (JSONObject) -> Unit,
 ) {
     @Suppress("unused")
-    operator fun invoke(jsonStr: String) {
+    fun onEvent(jsonStr: String) {
         try {
-            onEvent(JSONObject(jsonStr))
+            callback(JSONObject(jsonStr))
         } catch (_: Exception) {
         }
     }
+
+    @Suppress("unused")
+    operator fun invoke(jsonStr: String) = onEvent(jsonStr)
 }
