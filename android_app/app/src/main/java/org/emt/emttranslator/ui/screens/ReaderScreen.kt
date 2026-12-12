@@ -85,9 +85,11 @@ fun ReaderScreen(
         }
 
         LaunchedEffect(state.chapterId, state.blocks.size) {
-            if (state.blocks.isNotEmpty() && state.savedBlockIndex > 0) {
+            if (state.blocks.isNotEmpty()) {
                 val target = state.savedBlockIndex.coerceIn(0, state.blocks.lastIndex)
                 listState.scrollToItem(target)
+            } else {
+                listState.scrollToItem(0)
             }
         }
 

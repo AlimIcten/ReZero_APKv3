@@ -344,8 +344,9 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 CompactPillButton(
-                    text = "Şimdi Kontrol Et",
+                    text = if (vm.checkingNewChapters) "Kontrol ediliyor…" else "Şimdi Kontrol Et",
                     filled = false,
+                    enabled = !vm.checkingNewChapters,
                     onClick = { vm.checkNewChaptersNow() },
                 )
                 CompactPillButton(
@@ -371,8 +372,9 @@ fun SettingsScreen(
                     Text("Sürüm v${st.version} · Jetpack Compose", color = c.textSub, fontSize = 12.sp)
                 }
                 CompactPillButton(
-                    text = "Güncelleme Kontrolü",
+                    text = if (vm.checkingAppUpdate) "Kontrol ediliyor…" else "Güncelleme Kontrolü",
                     filled = false,
+                    enabled = !vm.checkingAppUpdate,
                     onClick = {
                         vm.checkAppUpdateNow { _, url -> onOpenUrl(url) }
                     },

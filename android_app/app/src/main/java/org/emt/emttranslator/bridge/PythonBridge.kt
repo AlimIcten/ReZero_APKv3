@@ -97,6 +97,9 @@ class PythonBridge(
     suspend fun deleteChapter(chapterId: String): JSONObject =
         callJson("delete_chapter", chapterId)
 
+    suspend fun deleteOmnibus(epubPath: String): JSONObject =
+        callJson("delete_omnibus", epubPath)
+
     suspend fun getGalleryState(arc: Int): JSONObject =
         callJson("get_gallery_state", arc)
 

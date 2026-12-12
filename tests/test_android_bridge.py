@@ -115,7 +115,12 @@ class AndroidBridgeTests(unittest.TestCase):
             try:
                 self.assertTrue(json.loads(bridge.get_toc_chapters("syosetu", 10, "all", ""))["ok"])
                 self.assertTrue(json.loads(bridge.get_gallery_state(10))["ok"])
-                self.assertTrue(json.loads(bridge.get_glossary_sync_status())["ok"])
+                sync_st = json.loads(bridge.get_glossary_sync_status())
+                self.assertTrue(sync_st["ok"])
+                self.assertNotIn("{", sync_st["status"]["label"])
+                gl_all = json.loads(bridge.get_glossary_entries("base", ""))
+                self.assertTrue(gl_all["ok"])
+                self.assertIn("total_all", gl_all)
                 self.assertTrue(json.loads(bridge.cancel_translation())["ok"])
                 self.assertTrue(json.loads(bridge.get_translation_progress())["ok"])
                 self.assertTrue(json.loads(bridge.save_setting("rpm", "15"))["ok"])

@@ -108,14 +108,14 @@ fun GlossaryScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .background(c.accentSoft)
-                    .clickable { vm.syncGlossaryNow() }
+                    .clickable(enabled = !vm.glossarySyncing) { vm.syncGlossaryNow() }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.Sync, contentDescription = null, tint = c.accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Tara",
+                    text = if (vm.glossarySyncing) "Taranıyor…" else "Tara",
                     color = c.accent,
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.SemiBold,
@@ -155,7 +155,7 @@ fun GlossaryScreen(
 
         UnderlinedFilterRow(
             items = listOf(
-                "all" to "Tümü (${vm.glossaryTotal})",
+                "all" to "Tümü (${vm.glossaryTotalAll})",
                 "custom" to "Özel (${vm.glossaryCustomCount})",
                 "base" to "Temel",
             ),

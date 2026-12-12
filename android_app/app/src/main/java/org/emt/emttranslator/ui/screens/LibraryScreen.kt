@@ -3,6 +3,8 @@ package org.emt.emttranslator.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -218,15 +220,13 @@ fun LibraryScreen(
                                 fontSize = 12.sp,
                             )
                         }
-                        if (!item.isOmnibus) {
-                            IconButton(onClick = { menuItem = item }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MoreVert,
-                                    contentDescription = "Seçenekler",
-                                    tint = c.textMuted,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                        IconButton(onClick = { menuItem = item }) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "Seçenekler",
+                                tint = c.textMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                     ThinDivider(Modifier.padding(horizontal = 20.dp))
@@ -260,44 +260,54 @@ fun LibraryScreen(
                         menuItem = null
                         if (item.epubPath.isNotBlank()) {
                             onOpenExternalFile(item.epubPath)
-                        } else {
+                        } else if (!item.isOmnibus) {
                             vm.exportChapterEpub(item.chapterId, silent = true) { path ->
                                 onOpenExternalFile(path)
                             }
                         }
                     },
                 )
-                SheetActionRow(
-                    icon = Icons.AutoMirrored.Outlined.MenuBook,
-                    label = "Yerel Okuyucuda Aç",
-                    onClick = {
-                        menuItem = null
-                        onOpenReader(item.chapterId)
-                    },
-                )
-                SheetActionRow(
-                    icon = Icons.Outlined.CheckCircle,
-                    label = if (item.isRead) "Okunmadı olarak işaretle" else "Okundu olarak işaretle",
-                    onClick = {
-                        menuItem = null
-                        vm.toggleReadStatus(item.chapterId)
-                    },
-                )
+                if (!item.isOmnibus) {
+                    SheetActionRow(
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        label = "Yerel Okuyucuda Aç",
+                        onClick = {
+                            menuItem = null
+                            onOpenReader(item.chapterId)
+                        },
+                    )
+                    SheetActionRow(
+                        icon = Icons.Outlined.CheckCircle,
+                        label = if (item.isRead) "Okunmadı olarak işaretle" else "Okundu olarak işaretle",
+                        onClick = {
+                            menuItem = null
+                            vm.toggleReadStatus(item.chapterId)
+                        },
+                    )
+                }
                 SheetActionRow(
                     icon = Icons.Outlined.Share,
                     label = "EPUB Paylaş",
                     onClick = {
                         menuItem = null
-                        vm.exportChapterEpub(item.chapterId, silent = true) { path -> onShareFile(path) }
+                        if (item.isOmnibus) {
+                            if (item.epubPath.isNotBlank()) onShareFile(item.epubPath)
+                        } else {
+                            vm.exportChapterEpub(item.chapterId, silent = true) { path -> onShareFile(path) }
+                        }
                     },
                 )
                 SheetActionRow(
                     icon = Icons.Outlined.DeleteOutline,
-                    label = "Bölüm Kaydını Sil",
+                    label = if (item.isOmnibus) "Omnibus Dosyasını Sil" else "Bölüm Kaydını Sil",
                     danger = true,
                     onClick = {
                         menuItem = null
-                        vm.deleteChapter(item.chapterId)
+                        if (item.isOmnibus) {
+                            vm.deleteOmnibus(item.epubPath)
+                        } else {
+                            vm.deleteChapter(item.chapterId)
+                        }
                     },
                 )
             }
@@ -338,10 +348,12 @@ fun LibraryScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    vm.availableArcs.takeLast(5).forEach { a ->
+                    vm.availableArcs.forEach { a ->
                         CompactPillButton(
                             text = "Arc $a",
                             filled = omniArc == a,

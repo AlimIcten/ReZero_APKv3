@@ -1,8 +1,10 @@
 package org.emt.emttranslator
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
@@ -34,9 +38,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import org.emt.emttranslator.bridge.PythonBridge
 import org.emt.emttranslator.state.EMTViewModel
@@ -69,11 +75,18 @@ class MainActivity : ComponentActivity() {
         val viewModel = EMTViewModel(bridge)
 
         setContent {
+            var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+
             LaunchedEffect(Unit) {
                 viewModel.bootstrap()
             }
 
-            val palette = paletteForId(viewModel.themeId)
+            val effectiveThemeId = if (overlay is OverlayRoute.Reader && viewModel.readerThemeId != "same") {
+                viewModel.readerThemeId
+            } else {
+                viewModel.themeId
+            }
+            val palette = paletteForId(effectiveThemeId)
             SideEffect {
                 val barStyle = if (palette.isLight) {
                     SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
@@ -86,10 +99,12 @@ class MainActivity : ComponentActivity() {
             EMTTheme(themeId = viewModel.themeId) {
                 EMTAppShell(
                     vm = viewModel,
+                    overlay = overlay,
+                    onOverlayChange = { overlay = it },
                     onOpenExternalFile = { path -> openExternalEpub(path) },
                     onShareFile = { path -> shareLocalFile(path) },
                     onScheduleUpdateCheck = { hours -> scheduleUpdateCheckJob(hours) },
-                    onRequestBatteryOptimization = { requestIgnoreBatteryOptimization() },
+                    onRequestBatteryOptimization = { requestIgnoreBatteryOptimization(viewModel) },
                     onOpenUrl = { url -> openExternalUrl(url) },
                 )
             }
@@ -104,6 +119,7 @@ class MainActivity : ComponentActivity() {
             val mime = if (path.endsWith(".epub", true)) "application/epub+zip" else "*/*"
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
+                clipData = ClipData.newRawUri(f.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             if (viewIntent.resolveActivity(packageManager) != null) {
@@ -124,6 +140,7 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = if (path.endsWith(".epub", true)) "application/epub+zip" else "*/*"
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(f.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(intent, "EPUB Paylaş"))
@@ -140,13 +157,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestIgnoreBatteryOptimization() {
+    private fun requestIgnoreBatteryOptimization(vm: EMTViewModel) {
         try {
+            val pm = getSystemService(PowerManager::class.java)
+            if (pm != null && pm.isIgnoringBatteryOptimizations(packageName)) {
+                vm.showMessage("Pil optimizasyonu zaten devre dışı.")
+                return
+            }
             val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                 data = Uri.parse("package:$packageName")
             }
             startActivity(intent)
         } catch (_: Exception) {
+            vm.showMessage("Pil ayarları açılamadı.")
         }
     }
 
@@ -161,6 +184,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun EMTAppShell(
     vm: EMTViewModel,
+    overlay: OverlayRoute,
+    onOverlayChange: (OverlayRoute) -> Unit,
     onOpenExternalFile: (String) -> Unit,
     onShareFile: (String) -> Unit,
     onScheduleUpdateCheck: (Int) -> Unit,
@@ -169,7 +194,6 @@ private fun EMTAppShell(
 ) {
     val c = LocalEMTColors.current
     var activeTab by remember { mutableStateOf(MainTab.TRANSLATE) }
-    var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
     val snackbarHostState = remember { SnackbarHostState() }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
@@ -180,88 +204,96 @@ private fun EMTAppShell(
     }
 
     BackHandler(enabled = overlay != OverlayRoute.None) {
-        overlay = OverlayRoute.None
+        onOverlayChange(OverlayRoute.None)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
-        Scaffold(
-            containerColor = c.bg,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            bottomBar = {
-                if (!imeVisible && overlay == OverlayRoute.None) {
-                    FloatingPillNavBar(
-                        activeTab = activeTab,
-                        onSelect = { activeTab = it },
-                    )
-                }
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(c.bg)
-                    .statusBarsPadding()
-                    .padding(bottom = innerPadding.calculateBottomPadding()),
-            ) {
-                AnimatedContent(
-                    targetState = activeTab,
-                    transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        val fadeSpec = tween<Float>(160, easing = FastOutSlowInEasing)
-                        val slideSpec = tween<IntOffset>(160, easing = FastOutSlowInEasing)
-                        (fadeIn(fadeSpec) + slideInHorizontally(slideSpec) { if (forward) 28 else -28 }) togetherWith
-                            (fadeOut(tween(110)) + slideOutHorizontally(slideSpec) { if (forward) -20 else 20 })
+        when (overlay) {
+            OverlayRoute.None -> {
+                Scaffold(
+                    containerColor = c.bg,
+                    bottomBar = {
+                        if (!imeVisible) {
+                            FloatingPillNavBar(
+                                activeTab = activeTab,
+                                onSelect = { activeTab = it },
+                            )
+                        }
                     },
-                    label = "mainTab",
-                ) { tab ->
-                    when (tab) {
-                        MainTab.TRANSLATE -> TranslateScreen(
-                            vm = vm,
-                            onOpenSettings = { overlay = OverlayRoute.Settings },
-                        )
-                        MainTab.CHAPTERS -> ChaptersScreen(
-                            vm = vm,
-                            onOpenSettings = { overlay = OverlayRoute.Settings },
-                            onOpenExternalFile = onOpenExternalFile,
-                            onNavigateToTranslate = { activeTab = MainTab.TRANSLATE },
-                        )
-                        MainTab.LIBRARY -> LibraryScreen(
-                            vm = vm,
-                            onOpenSettings = { overlay = OverlayRoute.Settings },
-                            onOpenExternalFile = onOpenExternalFile,
-                            onOpenReader = { id ->
-                                vm.openReader(id)
-                                overlay = OverlayRoute.Reader(id)
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(c.bg)
+                            .statusBarsPadding()
+                            .padding(bottom = innerPadding.calculateBottomPadding()),
+                    ) {
+                        AnimatedContent(
+                            targetState = activeTab,
+                            transitionSpec = {
+                                val forward = targetState.ordinal >= initialState.ordinal
+                                val fadeSpec = tween<Float>(160, easing = FastOutSlowInEasing)
+                                val slideSpec = tween<IntOffset>(160, easing = FastOutSlowInEasing)
+                                (fadeIn(fadeSpec) + slideInHorizontally(slideSpec) { if (forward) 28 else -28 }) togetherWith
+                                    (fadeOut(tween(110)) + slideOutHorizontally(slideSpec) { if (forward) -20 else 20 })
                             },
-                            onShareFile = onShareFile,
-                        )
-                        MainTab.GALLERY -> GalleryScreen(
-                            vm = vm,
-                            onOpenSettings = { overlay = OverlayRoute.Settings },
-                        )
-                        MainTab.GLOSSARY -> GlossaryScreen(
-                            vm = vm,
-                            onOpenSettings = { overlay = OverlayRoute.Settings },
-                        )
+                            label = "mainTab",
+                        ) { tab ->
+                            when (tab) {
+                                MainTab.TRANSLATE -> TranslateScreen(
+                                    vm = vm,
+                                    onOpenSettings = { onOverlayChange(OverlayRoute.Settings) },
+                                )
+                                MainTab.CHAPTERS -> ChaptersScreen(
+                                    vm = vm,
+                                    onOpenSettings = { onOverlayChange(OverlayRoute.Settings) },
+                                    onOpenExternalFile = onOpenExternalFile,
+                                    onNavigateToTranslate = { activeTab = MainTab.TRANSLATE },
+                                )
+                                MainTab.LIBRARY -> LibraryScreen(
+                                    vm = vm,
+                                    onOpenSettings = { onOverlayChange(OverlayRoute.Settings) },
+                                    onOpenExternalFile = onOpenExternalFile,
+                                    onOpenReader = { id ->
+                                        vm.openReader(id)
+                                        onOverlayChange(OverlayRoute.Reader(id))
+                                    },
+                                    onShareFile = onShareFile,
+                                )
+                                MainTab.GALLERY -> GalleryScreen(
+                                    vm = vm,
+                                    onOpenSettings = { onOverlayChange(OverlayRoute.Settings) },
+                                )
+                                MainTab.GLOSSARY -> GlossaryScreen(
+                                    vm = vm,
+                                    onOpenSettings = { onOverlayChange(OverlayRoute.Settings) },
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        // Contextual overlays (Settings & Reader — hide bottom nav)
-        when (overlay) {
-            OverlayRoute.None -> Unit
             OverlayRoute.Settings -> SettingsScreen(
                 vm = vm,
-                onBack = { overlay = OverlayRoute.None },
+                onBack = { onOverlayChange(OverlayRoute.None) },
                 onScheduleUpdateCheck = onScheduleUpdateCheck,
                 onRequestBatteryOptimization = onRequestBatteryOptimization,
                 onOpenUrl = onOpenUrl,
             )
             is OverlayRoute.Reader -> ReaderScreen(
                 vm = vm,
-                onBack = { overlay = OverlayRoute.None },
+                onBack = { onOverlayChange(OverlayRoute.None) },
             )
         }
+
+        // Topmost SnackbarHost: always visible above Settings, Reader, and soft keyboard (IME)
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(bottom = if (overlay == OverlayRoute.None && !imeVisible) 76.dp else 12.dp),
+        )
     }
 }

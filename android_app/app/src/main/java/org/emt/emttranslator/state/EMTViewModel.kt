@@ -101,6 +101,8 @@ class EMTViewModel(
         private set
     var glossaryTotal by mutableIntStateOf(0)
         private set
+    var glossaryTotalAll by mutableIntStateOf(0)
+        private set
     var glossaryCustomCount by mutableIntStateOf(0)
         private set
     var glossaryItems by mutableStateOf<List<GlossaryEntryItem>>(emptyList())
@@ -109,10 +111,20 @@ class EMTViewModel(
         private set
     var glossaryLoading by mutableStateOf(false)
         private set
+    var glossarySyncing by mutableStateOf(false)
+        private set
 
     // Settings
     var settings by mutableStateOf(SettingsState())
         private set
+    var checkingNewChapters by mutableStateOf(false)
+        private set
+    var checkingAppUpdate by mutableStateOf(false)
+        private set
+
+    fun showMessage(msg: String) {
+        emitToast(msg)
+    }
 
     private fun emitToast(msg: String) {
         if (msg.isNotBlank()) _toast.tryEmit(msg)
@@ -458,6 +470,18 @@ class EMTViewModel(
         }
     }
 
+    fun deleteOmnibus(epubPath: String) {
+        viewModelScope.launch {
+            val res = bridge.deleteOmnibus(epubPath)
+            if (res.optBoolean("ok", false)) {
+                emitToast("Omnibus silindi")
+                refreshLibrary()
+            } else {
+                emitToast(res.optString("error", "Omnibus silinemedi"))
+            }
+        }
+    }
+
     // ---------------- GALLERY ----------------
 
     fun loadGallery(arc: Int = galleryArc) {
@@ -522,6 +546,7 @@ class EMTViewModel(
             glossaryLoading = false
             if (res.optBoolean("ok", false)) {
                 glossaryTotal = res.optInt("total", 0)
+                glossaryTotalAll = res.optInt("total_all", glossaryTotal)
                 glossaryCustomCount = res.optInt("custom_count", 0)
                 val arr = res.optJSONArray("items") ?: JSONArray()
                 val list = ArrayList<GlossaryEntryItem>(arr.length())
@@ -570,10 +595,12 @@ class EMTViewModel(
     }
 
     fun syncGlossaryNow() {
+        if (glossarySyncing) return
         viewModelScope.launch {
-            glossaryLoading = true
+            glossarySyncing = true
+            emitToast("Sözlük taranıyor…")
             val res = bridge.syncGlossaryNow(true)
-            glossaryLoading = false
+            glossarySyncing = false
             if (res.optBoolean("ok", false)) {
                 emitToast(res.optString("summary", "Sözlük taraması tamamlandı"))
                 refreshGlossary()
@@ -713,11 +740,14 @@ class EMTViewModel(
     }
 
     fun checkNewChaptersNow() {
+        if (checkingNewChapters) return
         viewModelScope.launch {
+            checkingNewChapters = true
             emitToast("Yeni bölümler kontrol ediliyor…")
             val res = bridge.checkNewChaptersNow()
+            checkingNewChapters = false
             if (res.optBoolean("ok", false)) {
-                emitToast("Bölüm kontrolü tamamlandı")
+                emitToast(res.optString("summary", "Bölüm kontrolü tamamlandı"))
                 refreshTocList()
             } else {
                 emitToast(res.optString("error", "Kontrol başarısız"))
@@ -726,8 +756,12 @@ class EMTViewModel(
     }
 
     fun checkAppUpdateNow(onUpdateFound: (String, String) -> Unit = { _, _ -> }) {
+        if (checkingAppUpdate) return
         viewModelScope.launch {
+            checkingAppUpdate = true
+            emitToast("Güncelleme kontrol ediliyor…")
             val res = bridge.checkAppUpdateNow(true)
+            checkingAppUpdate = false
             if (!res.optBoolean("ok", false)) {
                 emitToast(res.optString("error", "Güncelleme kontrol edilemedi"))
                 return@launch

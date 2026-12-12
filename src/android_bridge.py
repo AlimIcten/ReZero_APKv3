@@ -3,6 +3,7 @@
 All methods return JSON strings and never leak raw API keys or secrets.
 Designed to be 100% unit-testable on desktop without Kivy or Android runtime.
 """
+import asyncio
 import json
 import os
 import shutil
@@ -200,6 +201,8 @@ class EMTBridge:
             cfg = self.session.get_config(reload=True)
             if not self._all_api_keys(cfg):
                 return _json_err("Önce Ayarlar'dan en az bir Gemini API anahtarı ekleyin.", code="no_api_key")
+            if not self.session.translation_lock.acquire(blocking=False):
+                return _json_err("Zaten aktif bir çeviri işi var.", code="busy")
             self._is_running = True
             self._cancel_event.clear()
             self._event_cb = event_cb
@@ -213,12 +216,12 @@ class EMTBridge:
 
         self.session.save_user_settings({"ui_selected_source": src, "ui_translate_arc": arc_num})
 
-        def _on_status(text: str):
+        def _on_status(text: str, **_kwargs):
             with self._lock:
                 self._progress["status"] = str(text)
             self._emit("status", status=str(text))
 
-        def _on_progress(current: int, total: int):
+        def _on_progress(current: int, total: int, **_kwargs):
             pct = int(round((current / total) * 100)) if total > 0 else 0
             detail = f"{current} / {total} paragraf"
             with self._lock:
@@ -226,10 +229,23 @@ class EMTBridge:
                 self._progress["detail"] = detail
             self._emit("progress", current=current, total=total, percent=pct, detail=detail)
 
-        def _on_range(cur_ch: int, tot_ch: int, label: str = ""):
+        def _on_range(cur_ch: int, tot_ch: int, label: str = "", **_kwargs):
             self._emit("range", current=cur_ch, total=tot_ch, label=str(label))
 
+        lock_released = {"done": False}
+
+        def _release_lock():
+            with self._lock:
+                if lock_released["done"]:
+                    return
+                lock_released["done"] = True
+            try:
+                self.session.translation_lock.release()
+            except RuntimeError:
+                pass
+
         def _on_finished():
+            _release_lock()
             with self._lock:
                 self._is_running = False
                 self._progress["is_running"] = False
@@ -249,7 +265,7 @@ class EMTBridge:
             progress_callback=_on_progress,
             range_callback=_on_range,
             log_callback=self._append_log,
-            release_job=lambda: self.session.translation_lock.release(),
+            release_job=_release_lock,
             on_finished=_on_finished,
         )
 
@@ -308,7 +324,11 @@ class EMTBridge:
             entries = toc.get_cached_entries(src, arc_num) or []
             cp_mgr = self.session.checkpoint_manager()
             read_store = self.session.get_read_status_store()
-            summaries = cp_mgr.list_summaries()
+            summaries = sorted(
+                cp_mgr.list_summaries(),
+                key=lambda s: (int(s.arc_number), chapter_sort_key(s.chapter_key)),
+                reverse=True,
+            )
             done_keys = {}
             for s in summaries:
                 if s.arc_number == arc_num and s.source_type == src:
@@ -363,7 +383,8 @@ class EMTBridge:
             src = "wct" if str(source).lower() == "wct" else "syosetu"
             arc_num = int(arc)
             toc = self.session.get_toc_manager()
-            entries = toc.fetch_and_merge_toc(src, arc_num)
+            coro = toc.fetch_and_merge_toc(src, arc_num)
+            entries = asyncio.run(coro) if asyncio.iscoroutine(coro) else coro
             return _json_ok(fetched=len(entries or []))
         except Exception as exc:
             return _json_err(str(exc))
@@ -374,7 +395,11 @@ class EMTBridge:
         try:
             cp_mgr = self.session.checkpoint_manager()
             read_store = self.session.get_read_status_store()
-            summaries = cp_mgr.list_summaries()
+            summaries = sorted(
+                cp_mgr.list_summaries(),
+                key=lambda s: (int(s.arc_number), chapter_sort_key(s.chapter_key)),
+                reverse=True,
+            )
             q = str(query or "").strip().lower()
 
             all_items = []
@@ -521,6 +546,18 @@ class EMTBridge:
         except Exception as exc:
             return _json_err(str(exc))
 
+    def delete_omnibus(self, epub_path: str) -> str:
+        try:
+            out_dir = (self._root / "output").resolve()
+            target = Path(str(epub_path or "")).resolve()
+            if target.parent != out_dir or target.suffix.lower() != ".epub":
+                return _json_err("Geçersiz Omnibus dosya yolu.", code="invalid_path")
+            if target.is_file():
+                target.unlink()
+            return _json_ok(deleted=str(target))
+        except Exception as exc:
+            return _json_err(str(exc))
+
     def export_epub(self, chapter_id: str) -> str:
         return self.rebuild_epub(chapter_id)
 
@@ -649,6 +686,7 @@ class EMTBridge:
             page_items = filtered[max(0, int(offset)): max(0, int(offset)) + max(1, int(limit))]
             return _json_ok(
                 total=total,
+                total_all=len(all_rows),
                 custom_count=custom_count,
                 items=page_items,
             )
@@ -678,15 +716,27 @@ class EMTBridge:
         try:
             mgr = self.session.get_glossary_sync_manager()
             st = mgr.get_status()
-            label = (
-                str(getattr(st, "last_summary", "") or "").strip()
-                or str(getattr(st, "countdown_text", "") or "").strip()
-                or "Otomatik tarama hazır"
-            )
+            countdown = str(getattr(st, "countdown_text", "") or "").strip()
+            summary = getattr(st, "last_summary", None)
+            parts = []
+            if isinstance(summary, dict):
+                added = int(summary.get("added_terms", 0) or 0)
+                voices = int(summary.get("updated_voices", 0) or 0)
+                err = str(summary.get("error", "") or "").strip()
+                if err:
+                    parts.append(f"Son hata: {err}")
+                else:
+                    if added > 0:
+                        parts.append(f"+{added} terim")
+                    if voices > 0:
+                        parts.append(f"{voices} ses")
+            if countdown:
+                parts.append(countdown)
+            label = " · ".join(parts) if parts else "Otomatik tarama hazır"
             return _json_ok(status={
                 "label": label,
                 "is_due": bool(getattr(st, "is_due", False)),
-                "countdown_text": str(getattr(st, "countdown_text", "") or ""),
+                "countdown_text": countdown,
             })
         except Exception as exc:
             return _json_err(str(exc))
@@ -796,7 +846,17 @@ class EMTBridge:
     def check_new_chapters_now(self) -> str:
         try:
             res = self.session.check_for_new_chapters()
-            return _json_ok(result=res if isinstance(res, dict) else {"checked": True})
+            new_count = 0
+            if isinstance(res, dict):
+                for val in res.values():
+                    if isinstance(val, (list, tuple)):
+                        new_count += len(val)
+                    elif isinstance(val, int) and not isinstance(val, bool):
+                        new_count += val
+            elif isinstance(res, (list, tuple)):
+                new_count = len(res)
+            summary = f"{new_count} yeni bölüm bulundu!" if new_count > 0 else "Yeni bölüm bulunamadı."
+            return _json_ok(summary=summary, new_count=new_count)
         except Exception as exc:
             return _json_err(str(exc))
 
